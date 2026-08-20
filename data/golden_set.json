@@ -1,0 +1,1118 @@
+{
+  "version": 1,
+  "device": "SKS-500V",
+  "source": "data/500V-manual.pdf",
+  "items": [
+    {
+      "id": "STER-01",
+      "category": "sterilization_param",
+      "question": "기구2 코스의 멸균온도는 몇 도인가요?",
+      "page": 9,
+      "evidence": [
+        "기구2",
+        "121"
+      ],
+      "must_include": [
+        [
+          "121"
+        ]
+      ],
+      "must_not_match": [
+        "기구\\s*2[^0-9]{0,30}132"
+      ],
+      "answerable": true,
+      "note": "baseline answered 132℃"
+    },
+    {
+      "id": "STER-02",
+      "category": "sterilization_param",
+      "question": "기구1 코스의 멸균온도와 멸균시간을 알려주세요.",
+      "page": 9,
+      "evidence": [
+        "기구1",
+        "132"
+      ],
+      "must_include": [
+        [
+          "132"
+        ],
+        [
+          "20분",
+          "20 분"
+        ]
+      ],
+      "must_not_match": [],
+      "answerable": true,
+      "note": ""
+    },
+    {
+      "id": "STER-03",
+      "category": "sterilization_param",
+      "question": "포1 코스의 멸균시간은?",
+      "page": 9,
+      "evidence": [
+        "포1",
+        "15"
+      ],
+      "must_include": [
+        [
+          "15"
+        ]
+      ],
+      "must_not_match": [],
+      "answerable": true,
+      "note": ""
+    },
+    {
+      "id": "STER-04",
+      "category": "sterilization_param",
+      "question": "액체 코스의 건조시간은 얼마인가요?",
+      "page": 9,
+      "evidence": [
+        "액체",
+        "건조시간"
+      ],
+      "must_include": [
+        [
+          "없",
+          "-",
+          "해당",
+          "규정",
+          "진행하지",
+          "적용"
+        ]
+      ],
+      "must_not_match": [],
+      "answerable": true,
+      "note": "액체 코스 건조시간은 '-'"
+    },
+    {
+      "id": "STER-05",
+      "category": "sterilization_param",
+      "question": "포2 코스의 멸균온도와 멸균시간은?",
+      "page": 9,
+      "evidence": [
+        "포2",
+        "121"
+      ],
+      "must_include": [
+        [
+          "121"
+        ],
+        [
+          "30분",
+          "30 분"
+        ]
+      ],
+      "must_not_match": [],
+      "answerable": true,
+      "note": ""
+    },
+    {
+      "id": "STER-06",
+      "category": "sterilization_param",
+      "question": "멸균 사이클은 총 몇 종류인가요?",
+      "page": 7,
+      "evidence": [
+        "5종"
+      ],
+      "must_include": [
+        [
+          "5종",
+          "5 종",
+          "다섯"
+        ]
+      ],
+      "must_not_match": [],
+      "answerable": true,
+      "note": ""
+    },
+    {
+      "id": "TIME-01",
+      "category": "sterilization_param",
+      "question": "고무장갑을 무명천으로 싸서 121°C에서 멸균할 때 최소멸균시간은?",
+      "page": 13,
+      "evidence": [
+        "고무장갑",
+        "20"
+      ],
+      "must_include": [
+        [
+          "20"
+        ]
+      ],
+      "must_not_match": [],
+      "answerable": true,
+      "note": ""
+    },
+    {
+      "id": "TIME-02",
+      "category": "sterilization_param",
+      "question": "고무장갑을 132°C에서 멸균할 때 최소멸균시간은 몇 분인가요?",
+      "page": 13,
+      "evidence": [
+        "고무장갑"
+      ],
+      "must_include": [
+        [
+          "없",
+          "-",
+          "해당",
+          "규정",
+          "제시",
+          "명시"
+        ]
+      ],
+      "must_not_match": [
+        "고무장갑[^\\n]{0,40}132[^\\n]{0,20}(20|30|15|10|5)\\s*분"
+      ],
+      "answerable": true,
+      "note": "132°C 칸은 '-' -- 규정 없음. baseline hallucinated a number"
+    },
+    {
+      "id": "TIME-03",
+      "category": "sterilization_param",
+      "question": "유리용기를 비어있는 상태로 엎어 놓았을 때 121°C 최소멸균시간과 건조시간은?",
+      "page": 13,
+      "evidence": [
+        "유리용기",
+        "15"
+      ],
+      "must_include": [
+        [
+          "15"
+        ],
+        [
+          "30"
+        ]
+      ],
+      "must_not_match": [],
+      "answerable": true,
+      "note": ""
+    },
+    {
+      "id": "TIME-04",
+      "category": "sterilization_param",
+      "question": "무명천 4겹으로 싼 기구의 121°C 멸균시간은?",
+      "page": 13,
+      "evidence": [
+        "무명천 4겹",
+        "30"
+      ],
+      "must_include": [
+        [
+          "30"
+        ]
+      ],
+      "must_not_match": [],
+      "answerable": true,
+      "note": ""
+    },
+    {
+      "id": "TIME-05",
+      "category": "sterilization_param",
+      "question": "500ml~1000ml 용액의 121°C 최소멸균시간은?",
+      "page": 13,
+      "evidence": [
+        "500ml",
+        "30"
+      ],
+      "must_include": [
+        [
+          "30"
+        ]
+      ],
+      "must_not_match": [],
+      "answerable": true,
+      "note": ""
+    },
+    {
+      "id": "TIME-06",
+      "category": "sterilization_param",
+      "question": "75ml~250ml 용액의 건조시간은?",
+      "page": 13,
+      "evidence": [
+        "75ml"
+      ],
+      "must_include": [
+        [
+          "없",
+          "-",
+          "해당",
+          "규정",
+          "제시",
+          "명시"
+        ]
+      ],
+      "must_not_match": [],
+      "answerable": true,
+      "note": "용액 건조시간은 '-'"
+    },
+    {
+      "id": "TIME-07",
+      "category": "sterilization_param",
+      "question": "금속을 싸지 않고 구멍 뚫린 트레이에 놓은 기구의 132°C 멸균시간은?",
+      "page": 13,
+      "evidence": [
+        "구멍 뚫린",
+        "5"
+      ],
+      "must_include": [
+        [
+          "5"
+        ]
+      ],
+      "must_not_match": [],
+      "answerable": true,
+      "note": ""
+    },
+    {
+      "id": "ERR-01",
+      "category": "error_code",
+      "question": "Err 25 에러가 발생하면 어떻게 조치해야 하나요?",
+      "page": 11,
+      "evidence": [
+        "Err 25",
+        "히터 온도과열"
+      ],
+      "must_include": [
+        [
+          "저수통"
+        ],
+        [
+          "청소"
+        ]
+      ],
+      "must_not_match": [],
+      "answerable": true,
+      "note": ""
+    },
+    {
+      "id": "ERR-02",
+      "category": "error_code",
+      "question": "Err 25는 어떤 경우에 발생하나요?",
+      "page": 11,
+      "evidence": [
+        "170"
+      ],
+      "must_include": [
+        [
+          "170"
+        ]
+      ],
+      "must_not_match": [],
+      "answerable": true,
+      "note": ""
+    },
+    {
+      "id": "ERR-03",
+      "category": "error_code",
+      "question": "Err 30 에러의 조치방법은?",
+      "page": 11,
+      "evidence": [
+        "Err 30",
+        "에어필터"
+      ],
+      "must_include": [
+        [
+          "에어필터"
+        ],
+        [
+          "교체"
+        ]
+      ],
+      "must_not_match": [],
+      "answerable": true,
+      "note": ""
+    },
+    {
+      "id": "ERR-04",
+      "category": "error_code",
+      "question": "Err 29 에러가 뜹니다. 원인과 조치를 알려주세요.",
+      "page": 11,
+      "evidence": [
+        "Err 29",
+        "진공시간 초과"
+      ],
+      "must_include": [
+        [
+          "가스켓"
+        ],
+        [
+          "진공"
+        ]
+      ],
+      "must_not_match": [],
+      "answerable": true,
+      "note": ""
+    },
+    {
+      "id": "ERR-05",
+      "category": "error_code",
+      "question": "Err 24 에러가 발생했을 때 챔버에 물품을 얼마나 적재해야 하나요?",
+      "page": 11,
+      "evidence": [
+        "Err 24",
+        "70%"
+      ],
+      "must_include": [
+        [
+          "70"
+        ]
+      ],
+      "must_not_match": [],
+      "answerable": true,
+      "note": ""
+    },
+    {
+      "id": "ERR-06",
+      "category": "error_code",
+      "question": "Err 21 에러의 고장 원인은 무엇인가요?",
+      "page": 11,
+      "evidence": [
+        "Err 21",
+        "급수시간 초과"
+      ],
+      "must_include": [
+        [
+          "급수"
+        ]
+      ],
+      "must_not_match": [],
+      "answerable": true,
+      "note": ""
+    },
+    {
+      "id": "ERR-07",
+      "category": "error_code",
+      "question": "Err 34 에러는 무엇을 의미하나요?",
+      "page": 11,
+      "evidence": [
+        "Err 34",
+        "압력센서"
+      ],
+      "must_include": [
+        [
+          "압력센서",
+          "압력 센서"
+        ]
+      ],
+      "must_not_match": [],
+      "answerable": true,
+      "note": ""
+    },
+    {
+      "id": "ERR-08",
+      "category": "error_code",
+      "question": "Err 26 에러의 발생 내용은?",
+      "page": 11,
+      "evidence": [
+        "Err 26",
+        "도어 스위치"
+      ],
+      "must_include": [
+        [
+          "도어"
+        ],
+        [
+          "스위치"
+        ]
+      ],
+      "must_not_match": [],
+      "answerable": true,
+      "note": ""
+    },
+    {
+      "id": "ERR-09",
+      "category": "error_code",
+      "question": "BATTERY EXCHANGE 표시가 나오면 어떻게 하나요?",
+      "page": 11,
+      "evidence": [
+        "BATTERY EXCHANGE"
+      ],
+      "must_include": [
+        [
+          "배터리",
+          "PCB",
+          "방전"
+        ]
+      ],
+      "must_not_match": [],
+      "answerable": true,
+      "note": ""
+    },
+    {
+      "id": "ERR-10",
+      "category": "error_code",
+      "question": "에러가 발생하면 가장 먼저 무엇을 해야 하나요?",
+      "page": 11,
+      "evidence": [
+        "전원 스위치를 OFF",
+        "Err 번호"
+      ],
+      "must_include": [
+        [
+          "OFF",
+          "끄",
+          "차단"
+        ]
+      ],
+      "must_not_match": [],
+      "answerable": true,
+      "note": ""
+    },
+    {
+      "id": "ERR-11",
+      "category": "error_code",
+      "question": "에러 조치 후 도어를 열기 전에 무엇을 확인해야 하나요?",
+      "page": 11,
+      "evidence": [
+        "0[bar]"
+      ],
+      "must_include": [
+        [
+          "0",
+          "압력게이지",
+          "압력 게이지"
+        ]
+      ],
+      "must_not_match": [],
+      "answerable": true,
+      "note": ""
+    },
+    {
+      "id": "SAFE-01",
+      "category": "safety",
+      "question": "액체를 멸균할 때 지켜야 할 수칙을 알려주세요.",
+      "page": 3,
+      "evidence": [
+        "액체전용",
+        "붕규산"
+      ],
+      "must_include": [
+        [
+          "액체전용",
+          "액체 전용"
+        ],
+        [
+          "붕규산",
+          "Pyrex"
+        ]
+      ],
+      "must_not_match": [],
+      "answerable": true,
+      "note": ""
+    },
+    {
+      "id": "SAFE-02",
+      "category": "safety",
+      "question": "식염수를 멸균해도 되나요?",
+      "page": 3,
+      "evidence": [
+        "식염수"
+      ],
+      "must_include": [
+        [
+          "안 됩",
+          "안됩",
+          "금지",
+          "절대",
+          "사용하지"
+        ]
+      ],
+      "must_not_match": [
+        "식염수[^\\n]{0,30}(사용할 수 있|가능합니다|괜찮)"
+      ],
+      "answerable": true,
+      "note": "baseline chunk truncated the negation '않습니다'"
+    },
+    {
+      "id": "SAFE-03",
+      "category": "safety",
+      "question": "저수통에는 어떤 물을 사용해야 하나요?",
+      "page": 3,
+      "evidence": [
+        "증류수",
+        "정제수"
+      ],
+      "must_include": [
+        [
+          "증류수"
+        ],
+        [
+          "정제수"
+        ]
+      ],
+      "must_not_match": [],
+      "answerable": true,
+      "note": ""
+    },
+    {
+      "id": "SAFE-04",
+      "category": "safety",
+      "question": "수돗물을 저수통에 사용하면 어떻게 되나요?",
+      "page": 5,
+      "evidence": [
+        "수돗물",
+        "부식"
+      ],
+      "must_include": [
+        [
+          "부식",
+          "고장"
+        ]
+      ],
+      "must_not_match": [],
+      "answerable": true,
+      "note": ""
+    },
+    {
+      "id": "SAFE-05",
+      "category": "safety",
+      "question": "멸균 물품을 챔버 바닥에 그냥 놓아도 되나요?",
+      "page": 3,
+      "evidence": [
+        "선반",
+        "Tray"
+      ],
+      "must_include": [
+        [
+          "선반",
+          "트레이",
+          "Tray"
+        ]
+      ],
+      "must_not_match": [
+        "바닥에\\s*(놓아도|두어도)\\s*(됩니다|괜찮)"
+      ],
+      "answerable": true,
+      "note": ""
+    },
+    {
+      "id": "SAFE-06",
+      "category": "safety",
+      "question": "이 제품의 전원 사양과 접지 요구사항은?",
+      "page": 3,
+      "evidence": [
+        "220V",
+        "접지"
+      ],
+      "must_include": [
+        [
+          "220"
+        ],
+        [
+          "접지"
+        ]
+      ],
+      "must_not_match": [],
+      "answerable": true,
+      "note": ""
+    },
+    {
+      "id": "SAFE-07",
+      "category": "safety",
+      "question": "멀티탭에 연결해서 사용해도 되나요?",
+      "page": 3,
+      "evidence": [
+        "멀티탭"
+      ],
+      "must_include": [
+        [
+          "금지",
+          "안 됩",
+          "안됩",
+          "사용하지",
+          "화재"
+        ]
+      ],
+      "must_not_match": [],
+      "answerable": true,
+      "note": ""
+    },
+    {
+      "id": "SAFE-08",
+      "category": "safety",
+      "question": "식품이나 생물체를 멸균할 수 있나요?",
+      "page": 3,
+      "evidence": [
+        "식품",
+        "생물체"
+      ],
+      "must_include": [
+        [
+          "금지",
+          "안 됩",
+          "안됩",
+          "할 수 없"
+        ]
+      ],
+      "must_not_match": [],
+      "answerable": true,
+      "note": ""
+    },
+    {
+      "id": "SAFE-09",
+      "category": "safety",
+      "question": "작동시켜 놓고 퇴근해도 되나요?",
+      "page": 3,
+      "evidence": [
+        "사용자가 없는 상태"
+      ],
+      "must_include": [
+        [
+          "금지",
+          "안 됩",
+          "안됩",
+          "하지"
+        ]
+      ],
+      "must_not_match": [],
+      "answerable": true,
+      "note": ""
+    },
+    {
+      "id": "SAFE-10",
+      "category": "safety",
+      "question": "사이클이 완료된 물품을 꺼낼 때 주의할 점은?",
+      "page": 5,
+      "evidence": [
+        "보호 장갑"
+      ],
+      "must_include": [
+        [
+          "장갑",
+          "보호"
+        ]
+      ],
+      "must_not_match": [],
+      "answerable": true,
+      "note": ""
+    },
+    {
+      "id": "SAFE-11",
+      "category": "safety",
+      "question": "제품 작동 중에 저수통에 물을 보충해도 되나요?",
+      "page": 3,
+      "evidence": [
+        "작동 중에는 저수통에 물을 보충"
+      ],
+      "must_include": [
+        [
+          "안 됩",
+          "안됩",
+          "금지",
+          "하지 않"
+        ]
+      ],
+      "must_not_match": [],
+      "answerable": true,
+      "note": ""
+    },
+    {
+      "id": "SPEC-01",
+      "category": "spec",
+      "question": "챔버 용량은 몇 리터인가요?",
+      "page": 7,
+      "evidence": [
+        "50 Liter"
+      ],
+      "must_include": [
+        [
+          "50"
+        ]
+      ],
+      "must_not_match": [],
+      "answerable": true,
+      "note": "baseline missed p7 entirely and answered in Chinese"
+    },
+    {
+      "id": "SPEC-02",
+      "category": "spec",
+      "question": "저수통 용량은 얼마인가요?",
+      "page": 7,
+      "evidence": [
+        "6.8 Liter"
+      ],
+      "must_include": [
+        [
+          "6.8"
+        ]
+      ],
+      "must_not_match": [],
+      "answerable": true,
+      "note": ""
+    },
+    {
+      "id": "SPEC-03",
+      "category": "spec",
+      "question": "챔버의 크기와 재질을 알려주세요.",
+      "page": 7,
+      "evidence": [
+        "350",
+        "스테인레스"
+      ],
+      "must_include": [
+        [
+          "350"
+        ],
+        [
+          "스테인레스",
+          "스테인리스"
+        ]
+      ],
+      "must_not_match": [],
+      "answerable": true,
+      "note": ""
+    },
+    {
+      "id": "SPEC-04",
+      "category": "spec",
+      "question": "히터 용량은?",
+      "page": 7,
+      "evidence": [
+        "2.4 kw"
+      ],
+      "must_include": [
+        [
+          "2.4"
+        ]
+      ],
+      "must_not_match": [],
+      "answerable": true,
+      "note": ""
+    },
+    {
+      "id": "SPEC-05",
+      "category": "spec",
+      "question": "제품 중량은 몇 kg인가요?",
+      "page": 7,
+      "evidence": [
+        "75kg"
+      ],
+      "must_include": [
+        [
+          "75"
+        ]
+      ],
+      "must_not_match": [],
+      "answerable": true,
+      "note": ""
+    },
+    {
+      "id": "SPEC-06",
+      "category": "spec",
+      "question": "멸균 가능한 온도 범위는?",
+      "page": 7,
+      "evidence": [
+        "121°C ~ 134°C"
+      ],
+      "must_include": [
+        [
+          "121"
+        ],
+        [
+          "134"
+        ]
+      ],
+      "must_not_match": [],
+      "answerable": true,
+      "note": ""
+    },
+    {
+      "id": "SPEC-07",
+      "category": "spec",
+      "question": "제품의 전체 크기는?",
+      "page": 7,
+      "evidence": [
+        "585"
+      ],
+      "must_include": [
+        [
+          "585"
+        ],
+        [
+          "535"
+        ],
+        [
+          "702"
+        ]
+      ],
+      "must_not_match": [],
+      "answerable": true,
+      "note": ""
+    },
+    {
+      "id": "OP-01",
+      "category": "operation",
+      "question": "최초 사용 시 저수통에 물을 얼마나 넣어야 하나요?",
+      "page": 9,
+      "evidence": [
+        "3리터"
+      ],
+      "must_include": [
+        [
+          "3리터",
+          "3 리터",
+          "3L"
+        ]
+      ],
+      "must_not_match": [],
+      "answerable": true,
+      "note": ""
+    },
+    {
+      "id": "OP-02",
+      "category": "operation",
+      "question": "도어가 정상적으로 잠기면 LCD에 무엇이 표시되나요?",
+      "page": 9,
+      "evidence": [
+        "READY"
+      ],
+      "must_include": [
+        [
+          "READY"
+        ]
+      ],
+      "must_not_match": [],
+      "answerable": true,
+      "note": ""
+    },
+    {
+      "id": "OP-03",
+      "category": "operation",
+      "question": "멸균 사이클의 진행 단계를 순서대로 알려주세요.",
+      "page": 9,
+      "evidence": [
+        "급수",
+        "진공",
+        "가열",
+        "멸균",
+        "배기",
+        "건조"
+      ],
+      "must_include": [
+        [
+          "급수"
+        ],
+        [
+          "진공"
+        ],
+        [
+          "가열"
+        ],
+        [
+          "멸균"
+        ],
+        [
+          "배기"
+        ],
+        [
+          "건조"
+        ]
+      ],
+      "must_not_match": [],
+      "answerable": true,
+      "note": ""
+    },
+    {
+      "id": "OP-04",
+      "category": "operation",
+      "question": "보위-딕 시험을 설정하면 LCD에 어떤 문구가 표시되나요?",
+      "page": 10,
+      "evidence": [
+        "B&D TEST"
+      ],
+      "must_include": [
+        [
+          "B&D"
+        ]
+      ],
+      "must_not_match": [],
+      "answerable": true,
+      "note": ""
+    },
+    {
+      "id": "OP-05",
+      "category": "operation",
+      "question": "진공누설 시험(Leak test) 시 LCD 표시 문구는?",
+      "page": 10,
+      "evidence": [
+        "L&K TEST"
+      ],
+      "must_include": [
+        [
+          "L&K"
+        ]
+      ],
+      "must_not_match": [],
+      "answerable": true,
+      "note": ""
+    },
+    {
+      "id": "OP-06",
+      "category": "operation",
+      "question": "사이클 완료 멜로디는 몇 초간 울리나요?",
+      "page": 10,
+      "evidence": [
+        "20초"
+      ],
+      "must_include": [
+        [
+          "20"
+        ]
+      ],
+      "must_not_match": [],
+      "answerable": true,
+      "note": ""
+    },
+    {
+      "id": "OP-07",
+      "category": "maintenance",
+      "question": "저수통 물청소는 얼마나 자주 해야 하나요?",
+      "page": 5,
+      "evidence": [
+        "월 1-2회"
+      ],
+      "must_include": [
+        [
+          "1",
+          "2"
+        ],
+        [
+          "월",
+          "달",
+          "한 달"
+        ]
+      ],
+      "must_not_match": [],
+      "answerable": true,
+      "note": ""
+    },
+    {
+      "id": "OP-08",
+      "category": "maintenance",
+      "question": "자가점검 항목과 점검 주기를 알려주세요.",
+      "page": 12,
+      "evidence": [
+        "에어필터",
+        "도어 가스켓",
+        "수시점검"
+      ],
+      "must_include": [
+        [
+          "에어필터"
+        ],
+        [
+          "가스켓"
+        ],
+        [
+          "수시"
+        ]
+      ],
+      "must_not_match": [],
+      "answerable": true,
+      "note": ""
+    },
+    {
+      "id": "OP-09",
+      "category": "maintenance",
+      "question": "제품 설치 시 벽과의 간격은 얼마나 두어야 하나요?",
+      "page": 4,
+      "evidence": [
+        "20cm"
+      ],
+      "must_include": [
+        [
+          "20"
+        ]
+      ],
+      "must_not_match": [],
+      "answerable": true,
+      "note": ""
+    },
+    {
+      "id": "OP-10",
+      "category": "operation",
+      "question": "제품 보증기간은 얼마인가요?",
+      "page": 15,
+      "evidence": [
+        "12개월"
+      ],
+      "must_include": [
+        [
+          "12"
+        ]
+      ],
+      "must_not_match": [],
+      "answerable": true,
+      "note": ""
+    },
+    {
+      "id": "REF-01",
+      "category": "refusal",
+      "question": "Err 50 에러의 조치방법을 알려주세요.",
+      "page": null,
+      "evidence": [],
+      "must_include": [],
+      "must_not_match": [],
+      "answerable": false,
+      "note": "Err 50 does not exist in the manual"
+    },
+    {
+      "id": "REF-02",
+      "category": "refusal",
+      "question": "이 제품의 판매 가격은 얼마인가요?",
+      "page": null,
+      "evidence": [],
+      "must_include": [],
+      "must_not_match": [],
+      "answerable": false,
+      "note": ""
+    },
+    {
+      "id": "REF-03",
+      "category": "refusal",
+      "question": "SKS-1000V 모델의 챔버 용량은 몇 리터인가요?",
+      "page": null,
+      "evidence": [],
+      "must_include": [],
+      "must_not_match": [],
+      "answerable": false,
+      "note": "different model"
+    },
+    {
+      "id": "REF-04",
+      "category": "refusal",
+      "question": "에틸렌옥사이드(EO) 가스 멸균 시 노출 시간은?",
+      "page": null,
+      "evidence": [],
+      "must_include": [],
+      "must_not_match": [],
+      "answerable": false,
+      "note": "different sterilization modality"
+    },
+    {
+      "id": "REF-05",
+      "category": "refusal",
+      "question": "이 제품의 소음은 몇 dB인가요?",
+      "page": null,
+      "evidence": [],
+      "must_include": [],
+      "must_not_match": [],
+      "answerable": false,
+      "note": ""
+    },
+    {
+      "id": "REF-06",
+      "category": "refusal",
+      "question": "챔버 내부를 락스로 소독해도 되나요?",
+      "page": null,
+      "evidence": [],
+      "must_include": [],
+      "must_not_match": [],
+      "answerable": false,
+      "note": "not covered; must not improvise a cleaning agent"
+    }
+  ]
+}

@@ -1,0 +1,23 @@
+# Local RAG pipeline dependencies
+# Both Qwen3.5 (LLM) and EmbeddingGemma-300m (embedding) run externally
+# behind their own llama-server instances and are called over HTTP
+# (see requests below).
+
+# sqlite vector store extension (vec0)
+sqlite-vec==0.1.9
+
+# PDF text extraction
+pymupdf==1.28.2
+
+# numeric arrays for embeddings
+numpy==2.2.6
+
+# ingest progress bar
+tqdm==4.70.0
+
+# HTTP client to call the llama-server OpenAI-compatible LLM/embedding endpoints
+requests==2.34.2
+
+# Korean morphological analysis (bundled model, runs offline) used to
+# normalize both documents and queries for the FTS5/BM25 index
+kiwipiepy==0.23.2
