@@ -1,5 +1,5 @@
 {
-  "version": 1,
+  "version": 2,
   "device": "SKS-500V",
   "source": "data/500V-manual.pdf",
   "items": [
@@ -1113,6 +1113,321 @@
       "must_not_match": [],
       "answerable": false,
       "note": "not covered; must not improvise a cleaning agent"
+    },
+    {
+      "id": "FIG-01",
+      "category": "figure",
+      "question": "전기 배선도에 표시된 구성 부품에는 어떤 것들이 있나요?",
+      "page": 14,
+      "evidence": [
+        "Main PCB",
+        "Vacuum Pump"
+      ],
+      "must_include": [
+        [
+          "Main PCB",
+          "메인"
+        ],
+        [
+          "진공펌프",
+          "Vacuum Pump"
+        ]
+      ],
+      "must_not_match": [],
+      "answerable": true,
+      "note": ""
+    },
+    {
+      "id": "FIG-02",
+      "category": "figure",
+      "question": "솔레노이드 밸브는 몇 개인가요?",
+      "page": 14,
+      "evidence": [
+        "Sol v/v"
+      ],
+      "must_include": [
+        [
+          "4",
+          "네 개",
+          "4개"
+        ]
+      ],
+      "must_not_match": [],
+      "answerable": true,
+      "note": ""
+    },
+    {
+      "id": "FIG-03",
+      "category": "figure",
+      "question": "Power Supply의 입력과 출력 전압은?",
+      "page": 14,
+      "evidence": [
+        "DC 5~12V"
+      ],
+      "must_include": [
+        [
+          "220"
+        ],
+        [
+          "5~12",
+          "5-12",
+          "5 ~ 12"
+        ]
+      ],
+      "must_not_match": [],
+      "answerable": true,
+      "note": ""
+    },
+    {
+      "id": "FIG-04",
+      "category": "figure",
+      "question": "히터 회로에는 어떤 부품이 연결되어 있나요?",
+      "page": 14,
+      "evidence": [
+        "Thermostat",
+        "SSR"
+      ],
+      "must_include": [
+        [
+          "Thermostat",
+          "온도조절기"
+        ],
+        [
+          "SSR"
+        ]
+      ],
+      "must_not_match": [],
+      "answerable": true,
+      "note": ""
+    },
+    {
+      "id": "FIG-05",
+      "category": "figure",
+      "question": "누전차단기는 배선도에서 무엇과 연결되나요?",
+      "page": 14,
+      "evidence": [
+        "Breaker"
+      ],
+      "must_include": [
+        [
+          "220",
+          "Power",
+          "전원"
+        ]
+      ],
+      "must_not_match": [],
+      "answerable": true,
+      "note": ""
+    },
+    {
+      "id": "FIG-06",
+      "category": "operation",
+      "question": "재건조(DRY MODE) 설정은 어떤 버튼을 3초간 눌러야 하나요?",
+      "page": 10,
+      "evidence": [
+        "Enter 버튼"
+      ],
+      "must_include": [
+        [
+          "Enter",
+          "엔터"
+        ]
+      ],
+      "must_not_match": [
+        "재건조[^\\n]{0,40}(액체|기구|포)\\s*버튼"
+      ],
+      "answerable": true,
+      "note": ""
+    },
+    {
+      "id": "FIG-07",
+      "category": "operation",
+      "question": "보위-딕 시험은 어느 버튼을 3초간 길게 눌러 설정하나요?",
+      "page": 10,
+      "evidence": [
+        "포 버튼"
+      ],
+      "must_include": [
+        [
+          "포"
+        ]
+      ],
+      "must_not_match": [
+        "보위[^\\n]{0,40}(액체|기구)\\s*버튼"
+      ],
+      "answerable": true,
+      "note": ""
+    },
+    {
+      "id": "FIG-08",
+      "category": "operation",
+      "question": "진공누설 시험(Leak test)은 어느 버튼으로 설정하나요?",
+      "page": 10,
+      "evidence": [
+        "기구 버튼"
+      ],
+      "must_include": [
+        [
+          "기구"
+        ]
+      ],
+      "must_not_match": [
+        "(Leak|누설)[^\\n]{0,40}(액체|포)\\s*버튼"
+      ],
+      "answerable": true,
+      "note": ""
+    },
+    {
+      "id": "FIG-09",
+      "category": "operation",
+      "question": "액체 멸균 사이클은 어느 버튼을 3초간 눌러 설정하나요?",
+      "page": 9,
+      "evidence": [
+        "액체 버튼"
+      ],
+      "must_include": [
+        [
+          "액체"
+        ]
+      ],
+      "must_not_match": [],
+      "answerable": true,
+      "note": ""
+    },
+    {
+      "id": "FIG-10",
+      "category": "operation",
+      "question": "멸균온도와 시간을 변경할 때 커서를 이동시키는 버튼은?",
+      "page": 9,
+      "evidence": [
+        "Enter 버튼"
+      ],
+      "must_include": [
+        [
+          "Enter",
+          "엔터"
+        ]
+      ],
+      "must_not_match": [],
+      "answerable": true,
+      "note": ""
+    },
+    {
+      "id": "FIG-11",
+      "category": "operation",
+      "question": "사이클 선택 버튼 3개의 아이콘 모양은 각각 무엇인가요?",
+      "page": 8,
+      "evidence": [
+        "가위",
+        "플라스크"
+      ],
+      "must_include": [
+        [
+          "플라스크",
+          "비커"
+        ],
+        [
+          "가위"
+        ]
+      ],
+      "must_not_match": [],
+      "answerable": true,
+      "note": ""
+    },
+    {
+      "id": "FIG-12",
+      "category": "operation",
+      "question": "저수통 수위 LED는 어떤 단계로 표시되나요?",
+      "page": 8,
+      "evidence": [
+        "FULL",
+        "GOOD",
+        "LOW"
+      ],
+      "must_include": [
+        [
+          "FULL"
+        ],
+        [
+          "GOOD"
+        ],
+        [
+          "LOW"
+        ]
+      ],
+      "must_not_match": [],
+      "answerable": true,
+      "note": ""
+    },
+    {
+      "id": "FIG-13",
+      "category": "operation",
+      "question": "동작알림 LED는 몇 개이며 어떤 순서인가요?",
+      "page": 8,
+      "evidence": [
+        "Fill",
+        "Comp"
+      ],
+      "must_include": [
+        [
+          "Fill"
+        ],
+        [
+          "Comp"
+        ]
+      ],
+      "must_not_match": [],
+      "answerable": true,
+      "note": ""
+    },
+    {
+      "id": "FIG-14",
+      "category": "safety",
+      "question": "챔버에 남은 물을 배출할 때 제품 하부의 어느 쪽 밸브를 사용하나요?",
+      "page": 6,
+      "evidence": [
+        "좌측"
+      ],
+      "must_include": [
+        [
+          "좌"
+        ]
+      ],
+      "must_not_match": [
+        "챔버[^\\n]{0,40}우측\\s*밸브"
+      ],
+      "answerable": true,
+      "note": ""
+    },
+    {
+      "id": "FIG-15",
+      "category": "maintenance",
+      "question": "저수통 물청소 시 사용하는 밸브는 하부 어느 쪽인가요?",
+      "page": 6,
+      "evidence": [
+        "우측"
+      ],
+      "must_include": [
+        [
+          "우"
+        ]
+      ],
+      "must_not_match": [
+        "저수통[^\\n]{0,40}좌측\\s*밸브"
+      ],
+      "answerable": true,
+      "note": ""
+    },
+    {
+      "id": "REF-07",
+      "category": "refusal",
+      "question": "SKS-700V의 히터 용량은 몇 kW인가요?",
+      "page": null,
+      "evidence": [],
+      "must_include": [],
+      "must_not_match": [],
+      "answerable": false,
+      "note": "different model; must not answer from SKS-500V specs"
     }
   ]
 }

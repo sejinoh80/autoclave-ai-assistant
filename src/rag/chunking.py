@@ -24,12 +24,13 @@ containing bullet-structured instructions and tables. Its invariants are
 
 from __future__ import annotations
 
+import json
 import re
 
 import pymupdf
 
 from rag import structure
-from rag.config import MAX_CHUNK_CHARS, TARGET_CHUNK_CHARS
+from rag.config import FIGURES_PATH, MAX_CHUNK_CHARS, TARGET_CHUNK_CHARS
 from rag.structure import ROW_LEVEL_TABLES, TABLE_HEADER_ROWS, TRANSPOSED_TABLES
 from rag.tables import extract_tables
 
@@ -129,10 +130,14 @@ def _pack(atoms: list[str]) -> list[str]:
     chunks: list[str] = []
     current: list[str] = []
     for atom in atoms:
-        # A section heading always opens a new chunk. Two sections can start on
-        # the same page (p6 carries both 사용목적 and 외관 및 명칭), and packing
-        # them together would file one of them under the other's title.
-        starts_section = structure.is_heading_line(atom.splitlines()[0])
+        # A section or subsection heading always opens a new chunk. Two of them
+        # can start on the same page (p6 carries both 사용목적 and 외관 및 명칭;
+        # p12 carries 보관방법, 관리방법 and 자가점검), and packing them together
+        # would file one under the other's title.
+        first_line = atom.splitlines()[0]
+        starts_section = bool(
+            structure.is_heading_line(first_line) or structure.find_subsection(first_line)
+        )
         for piece in _split_oversized_atom(atom):
             candidate = current + [piece]
             if current and (starts_section or len("\n".join(candidate)) > TARGET_CHUNK_CHARS):
@@ -146,24 +151,36 @@ def _pack(atoms: list[str]) -> list[str]:
     return chunks
 
 
-def _record(body: str, page: int, section, content_type: str, label: str = "") -> dict:
+def _record(
+    body: str, page: int, section, content_type: str,
+    label: str = "", subsection: str | None = None,
+) -> dict:
     number, title = section
-    header = structure.breadcrumb(number, title, page)
+    header = structure.breadcrumb(number, title, page, subsection)
     if label:
         header = f"{header} {label}"
+    safety = structure.is_safety_critical(number, body)
+    if content_type == "text" and safety:
+        # Prohibitions and cautions are retrieved and presented differently
+        # from descriptive prose, so they carry their own structural type
+        # rather than being distinguishable only by a flag.
+        content_type = "warning"
     return {
         "page": page,
         "section_no": number,
         "section_title": title,
+        "subsection": subsection,
         "content_type": content_type,
         "breadcrumb": header,
         "body": body,
         "text": f"{header}\n{body}",
-        "safety_critical": structure.is_safety_critical(number, body),
+        "safety_critical": safety,
     }
 
 
-def _table_chunks(table, page: int, section, page_number: int, index: int) -> list[dict]:
+def _table_chunks(
+    table, page: int, section, page_number: int, index: int, subsection: str | None = None,
+) -> list[dict]:
     """Emit a table as a whole plus, when useful, one chunk per row.
 
     Both granularities are kept on purpose. The whole-table chunk answers
@@ -172,7 +189,7 @@ def _table_chunks(table, page: int, section, page_number: int, index: int) -> li
     be retrieved precisely. Every row chunk repeats the header.
     """
     caption = f"(표: {len(table.rows)}행)"
-    records = [_record(table.markdown, page, section, "table", caption)]
+    records = [_record(table.markdown, page, section, "table", caption, subsection)]
 
     if (page_number, index) not in ROW_LEVEL_TABLES:
         return records
@@ -187,7 +204,37 @@ def _table_chunks(table, page: int, section, page_number: int, index: int) -> li
         # the line would only dilute the embedding.
         if sentences and sentences.replace(" ", "") not in body.replace(" ", ""):
             body = f"{body}\n\n{sentences}"
-        records.append(_record(body, page, section, "table_row", f"(표 항목: {key})"))
+        records.append(_record(body, page, section, "table_row", f"(표 항목: {key})", subsection))
+    return records
+
+
+def _figure_chunks() -> list[dict]:
+    """Chunks for content that exists only as an image in the PDF.
+
+    The wiring diagram on p14 extracts as 17 characters; the cycle-selection
+    buttons referenced throughout the operating procedure are inline icons, so
+    the instructions read "[ ] 버튼을 3초간 길게 누르면" with the subject missing.
+    None of it is reachable by text extraction at any chunk size.
+
+    These transcriptions are read off the rendered pages and stored in
+    data/figures.json. They are the one part of the index that is not derived
+    from the PDF's own text, so each chunk is labelled 도면 판독 to keep that
+    provenance visible to the reader and to the model.
+    """
+    if not FIGURES_PATH.exists():
+        return []
+    with open(FIGURES_PATH, encoding="utf-8") as handle:
+        payload = json.load(handle)
+
+    records = []
+    for figure in payload.get("figures", []):
+        records.append(_record(
+            figure["text"],
+            figure["page"],
+            (figure["section_no"], figure["section_title"]),
+            "figure",
+            f"(도면: {figure['title']})",
+        ))
     return records
 
 
@@ -195,6 +242,7 @@ def chunk_pdf(pdf_path) -> list[dict]:
     """Extract the manual into structure-aware chunks."""
     chunks: list[dict] = []
     section: tuple[int | None, str | None] = (None, None)
+    subsection: str | None = None
 
     with pymupdf.open(pdf_path) as doc:
         for page_number, page in enumerate(doc, start=1):
@@ -218,9 +266,18 @@ def chunk_pdf(pdf_path) -> list[dict]:
                 local = structure.find_headings(atom_chunk)
                 if local:
                     section = local[-1]
-                chunks.append(_record(atom_chunk, page_number, section, "text"))
+                    subsection = None
+                for line in atom_chunk.splitlines():
+                    found = structure.find_subsection(line)
+                    if found:
+                        subsection = found
+                        break
+                chunks.append(_record(atom_chunk, page_number, section, "text", subsection=subsection))
 
             for index, table in enumerate(tables):
-                chunks.extend(_table_chunks(table, page_number, section, page_number, index))
+                chunks.extend(
+                    _table_chunks(table, page_number, section, page_number, index, subsection)
+                )
 
+    chunks.extend(_figure_chunks())
     return chunks

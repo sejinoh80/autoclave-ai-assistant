@@ -50,6 +50,11 @@ ROW_LEVEL_TABLES = {(6, 0), (7, 0), (9, 0), (11, 0), (12, 0), (13, 0)}
 # every course into its own row, and therefore its own retrievable chunk.
 TRANSPOSED_TABLES = {(9, 0)}
 
+# Subsection headings: "1) 사용 전 준비 및 주의사항", "3) 자가점검". They carry
+# real navigational meaning in sections 8 and 10, where one section covers
+# several distinct procedures.
+_SUBSECTION_RE = re.compile(r"^\s{0,8}(\d{1,2})\)\s*([^\n]{2,40})$")
+
 _PAGE_MARKER_RE = re.compile(r"^\s*-\s*\d+\s*-\s*$", re.MULTILINE)
 _HEADING_RE = re.compile(r"^\s*(\d{1,2})\s*\.\s*([가-힣A-Za-z][가-힣A-Za-z0-9 ()/]{1,30})\s*$")
 _QUICK_RE = re.compile(r"^\s*(?:▶\s*)?(?:퀵\s*매뉴얼|Quick\s*Manual)\s*$", re.IGNORECASE)
@@ -105,13 +110,29 @@ def is_heading_line(line: str) -> bool:
         or bool(_QUICK_RE.match(line))
 
 
+def find_subsection(line: str) -> str | None:
+    """Return "2) 사용방법" when a line opens a subsection, else None."""
+    match = _SUBSECTION_RE.match(line)
+    if not match:
+        return None
+    title = normalize_heading(match.group(2))
+    # A numbered list item ("1) 전원플러그를 연결하십시오.") is not a heading;
+    # headings are short noun phrases and do not end in a verb ending.
+    if title.endswith(("니다.", "시오.", "습니다", "하십시오")):
+        return None
+    return f"{match.group(1)}) {title}"
+
+
 def is_safety_critical(section_number: int | None, text: str) -> bool:
     if section_number in SAFETY_SECTIONS:
         return True
     return any(term in text for term in _SAFETY_TERMS)
 
 
-def breadcrumb(section_number: int | None, section_title: str | None, page: int) -> str:
+def breadcrumb(
+    section_number: int | None, section_title: str | None, page: int,
+    subsection: str | None = None,
+) -> str:
     """Context line prepended to every chunk.
 
     Retrieval returns fragments stripped of their surroundings, so each chunk
@@ -122,5 +143,7 @@ def breadcrumb(section_number: int | None, section_title: str | None, page: int)
     if section_number and section_title:
         label = "퀵 매뉴얼" if section_number == 14 else f"{section_number}. {section_title}"
         parts.append(label)
+    if subsection:
+        parts.append(subsection)
     parts.append(f"p.{page}")
     return "[" + " | ".join(parts) + "]"

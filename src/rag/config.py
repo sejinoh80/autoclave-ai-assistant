@@ -19,6 +19,10 @@ BASELINE_DB_PATH = DATA_DIR / "manual_baseline.db"
 
 GOLDEN_SET_PATH = DATA_DIR / "golden_set.json"
 
+# Transcriptions of image-only content (wiring diagram, panel layout, button
+# icons) that text extraction cannot reach. See rag.chunking._figure_chunks.
+FIGURES_PATH = DATA_DIR / "figures.json"
+
 # Qwen3.5-0.8B is NOT loaded in-process. It runs behind a separate
 # OpenAI-compatible HTTP server (llama-server) that this app calls as a
 # client. Start it before running rag.cli / rag.pipeline, e.g.:

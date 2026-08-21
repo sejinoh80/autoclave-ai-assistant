@@ -628,10 +628,14 @@ function addSources(msg, chunks) {
   for (const c of chunks) {
     const item = document.createElement('div');
     item.className = 'source-item';
-    const where = c.section ? `${c.section} · p.${c.page}` : `p.${c.page}`;
-    const kind = c.content_type === 'table_row' ? ' 표항목'
-               : c.content_type === 'table' ? ' 표' : '';
-    const flag = c.safety_critical ? ' ⚠안전' : '';
+    const parts = [];
+    if (c.section) parts.push(c.section);
+    if (c.subsection) parts.push(c.subsection);
+    parts.push(`p.${c.page}`);
+    const where = parts.join(' · ');
+    const kinds = {table_row: ' 표항목', table: ' 표', figure: ' 도면', warning: ' 주의', toc: ' 목차'};
+    const kind = kinds[c.content_type] || '';
+    const flag = c.safety_critical && c.content_type !== 'warning' ? ' ⚠안전' : '';
     item.textContent = `[${where}${kind}${flag}] ${c.text.slice(0, 120)}...`;
     details.appendChild(item);
   }

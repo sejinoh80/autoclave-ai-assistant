@@ -17,7 +17,7 @@ import sqlite_vec
 
 from rag.config import DB_PATH, EMBED_DIM
 
-SCHEMA_VERSION = 2
+SCHEMA_VERSION = 3
 
 
 def get_connection(db_path=DB_PATH) -> sqlite3.Connection:
@@ -36,6 +36,7 @@ def init_schema(conn: sqlite3.Connection, embed_dim: int = EMBED_DIM) -> None:
             page INTEGER NOT NULL,
             section_no INTEGER,
             section_title TEXT,
+            subsection TEXT,
             content_type TEXT NOT NULL,
             breadcrumb TEXT NOT NULL,
             safety_critical INTEGER NOT NULL DEFAULT 0,
@@ -89,15 +90,16 @@ def insert_chunk(
     conn.execute(
         """
         INSERT INTO chunks
-            (id, page, section_no, section_title, content_type,
+            (id, page, section_no, section_title, subsection, content_type,
              breadcrumb, safety_critical, text)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
         """,
         (
             chunk_id,
             chunk["page"],
             chunk["section_no"],
             chunk["section_title"],
+            chunk["subsection"],
             chunk["content_type"],
             chunk["breadcrumb"],
             int(chunk["safety_critical"]),

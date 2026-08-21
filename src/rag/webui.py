@@ -89,6 +89,7 @@ class Handler(BaseHTTPRequestHandler):
                         f"{c['section_no']}. {c['section_title']}"
                         if c.get("section_no") and c.get("section_title") else ""
                     ),
+                    "subsection": c.get("subsection") or "",
                     "content_type": c.get("content_type", ""),
                     "safety_critical": c.get("safety_critical", False),
                     "text": c["text"],

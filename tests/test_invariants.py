@@ -191,3 +191,113 @@ def test_golden_set_is_well_formed(golden):
             assert item["page"], f"{item['id']} has no source page"
         else:
             assert not item["evidence"], f"{item['id']} is a refusal case but names evidence"
+
+
+# --- P1: metadata, figures, deterministic routing --------------------------
+
+def test_subsections_are_tracked(chunks):
+    """Sections 8 and 10 each cover several distinct procedures; a chunk must
+    say which one it came from."""
+    found = {(c["section_no"], c["subsection"]) for c in chunks if c["subsection"]}
+    for expected in [
+        (8, "1) 사용 전 준비 및 주의사항"), (8, "2) 사용방법"), (8, "3) 시험 사이클 프로그램"),
+        (10, "1) 보관방법"), (10, "2) 관리방법"), (10, "3) 자가점검"),
+    ]:
+        assert expected in found, f"subsection not tracked: {expected}"
+
+
+def test_subsection_appears_in_the_breadcrumb(chunks):
+    for chunk in chunks:
+        if chunk["subsection"]:
+            assert chunk["subsection"] in chunk["breadcrumb"]
+
+
+def test_safety_narrative_is_typed_as_warning(chunks):
+    """Prohibitions are structurally distinct from descriptive prose."""
+    warnings = [c for c in chunks if c["content_type"] == "warning"]
+    assert warnings, "no warning chunks produced"
+    assert all(c["safety_critical"] for c in warnings)
+    assert any("절대 사용하지 않습니다" in c["text"].replace("\n", " ") for c in warnings)
+
+
+def test_image_only_content_is_indexed(chunks):
+    """p14 extracts as 17 characters of text; without figure chunks the wiring
+    diagram is unreachable at any chunk size."""
+    figures = [c for c in chunks if c["content_type"] == "figure"]
+    assert len(figures) >= 5
+    joined = "\n".join(c["text"] for c in figures)
+    for token in ("Main PCB", "Vacuum Pump", "Sol v/v", "DC 5~12V", "Thermostat", "SSR"):
+        assert token in joined, f"wiring component missing: {token}"
+
+
+def test_button_icons_are_resolved_to_names(chunks):
+    """The operating procedure references buttons as inline icons, so the
+    instructions extract with their subject missing."""
+    joined = "\n".join(c["text"] for c in chunks if c["content_type"] == "figure")
+    assert "재건조" in joined and "Enter 버튼" in joined
+    assert "보위-딕" in joined and "포 버튼" in joined
+    assert "진공누설" in joined and "기구 버튼" in joined
+
+
+def test_figures_contain_no_unresolved_placeholders(chunks):
+    """An earlier draft quoted the manual with its icons left as "[ ]"; the
+    model copied the empty brackets straight into its answers."""
+    for chunk in chunks:
+        if chunk["content_type"] == "figure":
+            assert "[ ]" not in chunk["text"], chunk["breadcrumb"]
+            assert "○○" not in chunk["text"]
+
+
+def test_drain_valve_sides_match_the_body_text(chunks):
+    """Draining the wrong valve on a hot machine is a burn hazard, so the
+    figure reading must agree with p11/p16."""
+    joined = "\n".join(c["text"] for c in chunks if c["content_type"] == "figure")
+    assert re.search(r"좌측[^\n]{0,40}챔버", joined)
+    assert re.search(r"우측[^\n]{0,40}저수통", joined)
+
+
+def test_foreign_model_queries_are_flagged():
+    from rag.search import foreign_model
+    assert foreign_model("SKS-1000V 챔버 용량은?") == "SKS-1000V"
+    assert foreign_model("SKS 700V 사용법") is not None
+    # Korean attaches particles straight onto the model number; an earlier
+    # trailing \b meant every one of these slipped through undetected.
+    assert foreign_model("SKS-700V의 히터 용량은?") == "SKS-700V"
+    assert foreign_model("SKS-1000V로 멸균하면?") == "SKS-1000V"
+    assert foreign_model("sks-1000v는?") is not None
+    assert foreign_model("SKS-500V의 챔버 용량은?") is None
+    assert foreign_model("SKS500V 사용법") is None
+    assert foreign_model("챔버 용량은?") is None
+
+
+def test_cross_device_questions_are_refused_without_the_model():
+    """The model was given this as a prompt warning and answered "50 리터" for
+    SKS-1000V anyway, so the refusal is decided before generation."""
+    from rag.pipeline import RAGPipeline
+
+    refusal = RAGPipeline._cross_device_refusal("SKS-1000V 모델의 챔버 용량은?")
+    assert refusal and "SKS-1000V" in refusal and "SKS-500V" in refusal
+    assert RAGPipeline._cross_device_refusal("챔버 용량은 몇 리터인가요?") is None
+
+
+def test_course_routing_only_fires_on_parameter_questions():
+    """A course name alone must not pin the p9 parameter row.
+
+    "액체를 멸균할 때 지켜야 할 수칙은?" is answered on p3, and
+    "액체 멸균 사이클은 어느 버튼으로?" is answered by the panel figure. Pinning
+    the cycle row for either spends a context slot on the wrong page.
+    """
+    from rag import db
+    from rag.config import DB_PATH
+    from rag.search import cycle_course_search
+
+    conn = db.get_connection(DB_PATH)
+    try:
+        assert cycle_course_search(conn, "기구2 코스의 멸균온도는?")
+        assert cycle_course_search(conn, "포1 코스의 멸균시간은?")
+        assert not cycle_course_search(conn, "액체를 멸균할 때 지켜야 할 수칙은?")
+        assert not cycle_course_search(conn, "액체 멸균 사이클은 어느 버튼으로 설정하나요?")
+        # A comparison names two courses; neither should be pinned.
+        assert not cycle_course_search(conn, "기구1과 기구2의 차이는?")
+    finally:
+        conn.close()

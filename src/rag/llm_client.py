@@ -94,24 +94,28 @@ class LLMClient:
                 yield content
 
     @staticmethod
-    def _build_prompt(query: str, contexts: list[str]) -> str:
-        if not contexts:
-            return (
-                f"{_CONTEXT_INTRO}\n\n<참고자료>\n(검색된 내용 없음)\n</참고자료>\n\n질문: {query}"
-            )
-        blocks = "\n\n".join(f"[자료 {i + 1}]\n{c}" for i, c in enumerate(contexts))
-        return f"{_CONTEXT_INTRO}\n\n<참고자료>\n{blocks}\n</참고자료>\n\n질문: {query}"
+    def _build_prompt(query: str, contexts: list[str], notice: str = "") -> str:
+        blocks = (
+            "\n\n".join(f"[자료 {i + 1}]\n{c}" for i, c in enumerate(contexts))
+            if contexts else "(검색된 내용 없음)"
+        )
+        head = f"{notice}\n\n{_CONTEXT_INTRO}" if notice else _CONTEXT_INTRO
+        return f"{head}\n\n<참고자료>\n{blocks}\n</참고자료>\n\n질문: {query}"
 
-    def generate(self, query: str, contexts: list[str], max_tokens: int = 512) -> str:
-        return self._chat(SYSTEM_PROMPT, self._build_prompt(query, contexts), max_tokens)
+    def generate(self, query: str, contexts: list[str], max_tokens: int = 512,
+                 notice: str = "") -> str:
+        return self._chat(SYSTEM_PROMPT, self._build_prompt(query, contexts, notice), max_tokens)
 
     def generate_direct(self, query: str, max_tokens: int = 512) -> str:
         """Answer with no retrieved context and no RAG grounding instructions —
         a baseline for comparing against retrieval-augmented answers."""
         return self._chat(DIRECT_SYSTEM_PROMPT, query, max_tokens)
 
-    def generate_stream(self, query: str, contexts: list[str], max_tokens: int = 512) -> Iterator[str]:
-        return self._chat_stream(SYSTEM_PROMPT, self._build_prompt(query, contexts), max_tokens)
+    def generate_stream(self, query: str, contexts: list[str], max_tokens: int = 512,
+                        notice: str = "") -> Iterator[str]:
+        return self._chat_stream(
+            SYSTEM_PROMPT, self._build_prompt(query, contexts, notice), max_tokens
+        )
 
     def generate_direct_stream(self, query: str, max_tokens: int = 512) -> Iterator[str]:
         return self._chat_stream(DIRECT_SYSTEM_PROMPT, query, max_tokens)
