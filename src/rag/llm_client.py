@@ -5,11 +5,13 @@ see the command documented next to LLM_SERVER_URL in config.py.
 """
 
 import json
+import time
 from collections.abc import Iterator
 
 import requests
 
-from rag.config import LLM_REQUEST_TIMEOUT, LLM_SERVER_URL
+from rag.config import CONCISE_ANSWER, LLM_REQUEST_TIMEOUT, LLM_SERVER_URL
+from rag.timing import Timeline
 
 # The device is a class-B steam sterilizer used on medical instruments, so a
 # confidently wrong sterilization parameter is a patient-safety event, not a
@@ -29,6 +31,22 @@ SYSTEM_PROMPT = """당신은 SKS-500V 고압증기멸균기 사용설명서에 �
    "제공된 설명서 내용에서 확인되지 않습니다. 제조사(에스케이에스메디칼, 032-818-0992)로 문의하시기 바랍니다."
 8. 안전수칙·주의사항에 해당하는 내용은 요약하거나 완화하지 말고 원문의 금지·의무 표현을 그대로 유지합니다."""
 
+# Appended to SYSTEM_PROMPT when CONCISE_ANSWER is on. Generation is the
+# slower half of a query on a CPU target, and it is paid per token, so the
+# length of the answer is a latency parameter -- one that the archived
+# golden-set answers show is mostly spent on preamble and on re-printing the
+# source table.
+#
+# Rule 8 is restated as an explicit exception rather than left to precedence.
+# "Be brief" applied to a safety instruction is exactly the failure this
+# pipeline refuses to accept, so the instruction that must not be shortened
+# names itself here.
+CONCISE_RULE = """
+9. 답변은 질문에 답하는 데 필요한 최소한으로 씁니다. 참고자료의 표를 그대로 옮겨
+   적거나 자료 번호를 나열하지 말고, 물어본 값과 그 값이 어느 조건의 것인지, 그리고
+   출처 페이지만 밝힙니다. 단 8번에 해당하는 안전수칙·주의사항은 이 규칙의 예외이며
+   원문의 금지·의무 표현을 그대로 유지합니다."""
+
 DIRECT_SYSTEM_PROMPT = "You are a helpful assistant."
 
 _CONTEXT_INTRO = (
@@ -38,9 +56,17 @@ _CONTEXT_INTRO = (
 
 
 class LLMClient:
-    def __init__(self, server_url: str = LLM_SERVER_URL, timeout: float = LLM_REQUEST_TIMEOUT):
+    def __init__(self, server_url: str = LLM_SERVER_URL, timeout: float = LLM_REQUEST_TIMEOUT,
+                 concise: bool | None = None):
         self._endpoint = f"{server_url.rstrip('/')}/chat/completions"
         self._timeout = timeout
+        # Lengthening the system prompt costs almost nothing: it is the one
+        # part of the prompt that is a shared prefix across queries, so
+        # llama-server keeps it in the slot's KV cache and reprocesses only the
+        # retrieved chunks and the question.
+        self._system_prompt = SYSTEM_PROMPT
+        if CONCISE_ANSWER if concise is None else concise:
+            self._system_prompt += CONCISE_RULE
 
     def _messages(self, system_prompt: str, user_prompt: str) -> list[dict]:
         return [
@@ -63,7 +89,9 @@ class LLMClient:
         response.raise_for_status()
         return response.json()["choices"][0]["message"]["content"]
 
-    def _chat_stream(self, system_prompt: str, user_prompt: str, max_tokens: int) -> Iterator[str]:
+    def _chat_stream(self, system_prompt: str, user_prompt: str, max_tokens: int,
+                     timeline: Timeline | None = None) -> Iterator[str]:
+        started = time.perf_counter()
         response = requests.post(
             self._endpoint,
             json={
@@ -71,27 +99,47 @@ class LLMClient:
                 "max_tokens": max_tokens,
                 "temperature": 0.0,
                 "stream": True,
+                # Asks llama-server for the trailing usage/timings chunk. Older
+                # builds ignore the field rather than rejecting it, so the
+                # breakdown degrades to client-side timings instead of failing.
+                "stream_options": {"include_usage": True},
             },
             timeout=self._timeout,
             stream=True,
         )
         response.raise_for_status()
+        first_token_at: float | None = None
         # Decode raw bytes ourselves: requests falls back to Latin-1 for
         # text/event-stream responses that don't declare a charset, which
         # would otherwise mangle multi-byte UTF-8 (e.g. Korean) content.
-        for raw_line in response.iter_lines():
-            if not raw_line:
-                continue
-            line = raw_line.decode("utf-8")
-            if not line.startswith("data: "):
-                continue
-            payload = line[len("data: "):]
-            if payload == "[DONE]":
-                break
-            delta = json.loads(payload)["choices"][0]["delta"]
-            content = delta.get("content")
-            if content:
-                yield content
+        try:
+            for raw_line in response.iter_lines():
+                if not raw_line:
+                    continue
+                line = raw_line.decode("utf-8")
+                if not line.startswith("data: "):
+                    continue
+                payload = line[len("data: "):]
+                if payload == "[DONE]":
+                    break
+                event = json.loads(payload)
+                if timeline is not None:
+                    timeline.record_server_timings(event)
+                choices = event.get("choices") or [{}]
+                content = (choices[0].get("delta") or {}).get("content")
+                if content:
+                    if first_token_at is None:
+                        first_token_at = time.perf_counter()
+                    yield content
+        finally:
+            if timeline is not None:
+                # Everything before the first content token is prompt
+                # processing; everything after it is generation. The split is
+                # what decides whether to shrink the prompt or the answer.
+                end = time.perf_counter()
+                boundary = first_token_at if first_token_at is not None else end
+                timeline.add("llm_prefill", boundary - started)
+                timeline.add("llm_decode", end - boundary)
 
     @staticmethod
     def _build_prompt(query: str, contexts: list[str], notice: str = "") -> str:
@@ -104,7 +152,7 @@ class LLMClient:
 
     def generate(self, query: str, contexts: list[str], max_tokens: int = 512,
                  notice: str = "") -> str:
-        return self._chat(SYSTEM_PROMPT, self._build_prompt(query, contexts, notice), max_tokens)
+        return self._chat(self._system_prompt, self._build_prompt(query, contexts, notice), max_tokens)
 
     def generate_direct(self, query: str, max_tokens: int = 512) -> str:
         """Answer with no retrieved context and no RAG grounding instructions —
@@ -112,10 +160,12 @@ class LLMClient:
         return self._chat(DIRECT_SYSTEM_PROMPT, query, max_tokens)
 
     def generate_stream(self, query: str, contexts: list[str], max_tokens: int = 512,
-                        notice: str = "") -> Iterator[str]:
+                        notice: str = "", timeline: Timeline | None = None) -> Iterator[str]:
         return self._chat_stream(
-            SYSTEM_PROMPT, self._build_prompt(query, contexts, notice), max_tokens
+            self._system_prompt, self._build_prompt(query, contexts, notice), max_tokens,
+            timeline=timeline,
         )
 
-    def generate_direct_stream(self, query: str, max_tokens: int = 512) -> Iterator[str]:
-        return self._chat_stream(DIRECT_SYSTEM_PROMPT, query, max_tokens)
+    def generate_direct_stream(self, query: str, max_tokens: int = 512,
+                               timeline: Timeline | None = None) -> Iterator[str]:
+        return self._chat_stream(DIRECT_SYSTEM_PROMPT, query, max_tokens, timeline=timeline)

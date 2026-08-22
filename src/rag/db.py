@@ -20,8 +20,15 @@ from rag.config import DB_PATH, EMBED_DIM
 SCHEMA_VERSION = 3
 
 
-def get_connection(db_path=DB_PATH) -> sqlite3.Connection:
-    conn = sqlite3.connect(db_path)
+def get_connection(db_path=DB_PATH, check_same_thread: bool = True) -> sqlite3.Connection:
+    """Open manual.db with the sqlite-vec extension loaded.
+
+    check_same_thread=False is for the webui, which serves each request on its
+    own thread and keeps one long-lived connection so that opening the file and
+    loading the extension are not repeated per question. Callers that pass it
+    must serialize their own queries; rag.webui holds a lock around retrieval.
+    """
+    conn = sqlite3.connect(db_path, check_same_thread=check_same_thread)
     conn.enable_load_extension(True)
     sqlite_vec.load(conn)
     conn.enable_load_extension(False)

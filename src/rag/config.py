@@ -1,5 +1,6 @@
 """Central configuration for the RAG pipeline."""
 
+import os
 from pathlib import Path
 
 BASE_DIR = Path(__file__).resolve().parent.parent.parent
@@ -92,6 +93,44 @@ RRF_K = 60             # RRF smoothing constant
 # unresolved unless rag.sweep reproduces it across configurations, and keep the
 # provenance block (rag.provenance) with every archived result.
 FINAL_TOP_K = 4
+
+# Re-join retrieved rows of the same table into one block with a single copy of
+# the breadcrumb and column headers (rag.context). Purely a prompt-size change:
+# retrieval, ranking and the chunk list shown to the user are untouched, and no
+# cell text is rewritten.
+#
+# Worth having because prompt processing is a large share of latency on the
+# Raspberry Pi target and this is the only redundancy in the prompt that prefix
+# caching cannot remove -- the system prompt is a shared prefix and is reused by
+# llama-server, the retrieved chunks change every query and never are. 44% of
+# all table_row characters in manual.db are repeated breadcrumb/header lines,
+# and there are six distinct tables behind 68 row chunks, so a top-4 that is all
+# rows of one table is the common case, not the exception.
+#
+# Off by default anyway. It changes the token stream the model reads, and this
+# pipeline does not accept an accuracy claim from one run: -ub alone moves the
+# golden set 5.4 points. Enable it only after rag.sweep shows the distribution
+# holding. Override without editing this file (so a sweep can A/B it):
+#   RAG_MERGE_TABLE_ROWS=1 uv run python -m rag.sweep --out data/sweep-merge.json
+MERGE_SIBLING_TABLE_ROWS = os.environ.get("RAG_MERGE_TABLE_ROWS", "0") not in ("", "0", "false", "False")
+
+# Ask for the answer only, not a restatement of the retrieved tables
+# (rag.llm_client.CONCISE_RULE).
+#
+# The other half of the latency budget. Prompt processing is what the packing
+# flag above attacks; generation is the rest, and generated tokens are the
+# slowest tokens on a CPU target -- roughly an order of magnitude slower per
+# token than prompt tokens. Archived golden-set answers spend most of their
+# length on preamble ("제공된 설명서 자료 [자료 1], [자료 2] ... 에 따르면") and on
+# re-printing the whole source table before stating the value.
+#
+# Off by default for the same reason as above, plus one specific risk: brevity
+# pressure must never reach safety text, where invariant "do not soften" wins.
+# The rule carves that out explicitly, and the golden set grades refusals and
+# safety wording as strictly as values -- so run rag.evaluate and rag.sweep, and
+# read the safety-category answers, before turning this on.
+#   RAG_CONCISE_ANSWER=1 uv run python -m rag.bench
+CONCISE_ANSWER = os.environ.get("RAG_CONCISE_ANSWER", "0") not in ("", "0", "false", "False")
 
 # llama.cpp runtime
 N_CTX = 4096
