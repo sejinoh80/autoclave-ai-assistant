@@ -64,10 +64,51 @@ uv run python -m rag.cli "기구2 코스의 멸균온도는?"
 uv run python -m rag.evaluate --compare          # 1차 구현 대비 검색·정답 정확도
 uv run python -m rag.evaluate --retrieval-only   # 검색만 (LLM 불필요, 빠름)
 uv run python -m rag.evaluate --category error_code
+uv run python -m rag.evaluate --out data/eval_results.json --label "설명"
 ```
 
 `--compare`는 1차 구현 인덱스 스냅샷인 `data/manual_baseline.db`를 읽는다.
 이 파일은 현재 코드로 재생성할 수 없으므로 삭제하지 말 것.
+
+### 판별 한계: 정확도 숫자 하나는 근거가 되지 않는다
+
+`-ub`(물리 배치 크기)만 바꿔도 골든셋 정답률이 5.4포인트(74문항 중 4문항)
+움직인다. 이 플래그는 프롬프트를 연산 그래프에 어떻게 나눠 넣을지만 정한다.
+전체 골든셋 스윕 실측(temperature 0, `FINAL_TOP_K=4`):
+
+| `-ub` | 배포본 (Unsloth) | embd-q4K 후보 |
+|---|---|---|
+| **512** (llama.cpp 기본값) | 98.6% | 91.9% |
+| 256 | 93.2% | 97.3% |
+| 128 | 93.2% | 98.6% |
+| **평균** | **95.0%** | **95.9%** |
+
+평균이 같은 두 모델에서 **순위가 뒤집힌다.** 즉 특정 `-ub`가 좋은 게 아니라,
+이 산포는 A/B가 평균으로 상쇄해야 할 측정 잡음이다.
+
+`-b`는 무효다 — 값을 바꿔도 74문항 답변이 바이트 단위로 같았다. 반면 `-ub`가
+다르면 답변 원문이 같은 문항은 74개 중 23~24개뿐이다. 같은 플래그에서는
+완전히 재현되므로(독립 실행이 문자 단위로 일치) 랜덤성이 아니라 설정
+의존성이다. 따라서 **단일 실행으로 5포인트 미만의 차이를 개선이라고 보고하면
+안 되고**, `run_llama_server.sh`는 `-b`/`-ub`를 기본값으로 둔다.
+
+```bash
+uv run python -m rag.sweep --out data/sweep.json   # 배치 설정 4종 × 골든셋
+```
+
+[`sweep.py`](src/rag/sweep.py)는 수치적으로 무관해야 할 설정들을 바꿔가며
+같은 골든셋을 돌려 평균·표준편차·설정에 따라 뒤집히는 문항을 보고한다.
+기준 플래그는 `run_llama_server.sh`에서 직접 읽으므로 배포 설정과 어긋나지
+않는다. 변경이 신뢰할 만하려면 분포 전체가 움직여야 한다.
+
+### 평가 결과에는 실행 환경이 함께 기록된다
+
+[`provenance.py`](src/rag/provenance.py)가 git 리비전(및 미커밋 여부), 검색
+파라미터, 골든셋 버전, 인덱스·모델 파일의 SHA-256, llama-server의 빌드와
+**실제 명령줄**을 수집해 `--out` JSON에 넣는다. 명령줄을 `/proc`에서 읽는
+이유는 서버의 `/props`가 `n_batch`/`n_ubatch`를 노출하지 않기 때문이다 —
+정확도를 흔드는 바로 그 플래그다. 명령줄을 못 읽으면 결과에 재현 불가임을
+명시한다.
 
 골든셋은 [`data/golden_set.json`](data/golden_set.json)에 있으며 58문항이다.
 모든 기대값은 PDF 원본 페이지에서 직접 확인해 기입했다.

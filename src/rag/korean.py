@@ -66,7 +66,17 @@ def _get_kiwi() -> Kiwi:
     if _kiwi is None:
         with _kiwi_lock:
             if _kiwi is None:
-                kiwi = Kiwi()
+                # load_multi_dict=False drops Kiwi's multi-word dictionary,
+                # which costs 179 MB resident (510 MB -> 331 MB) -- more than
+                # the headroom the 2 GB Raspberry Pi 4 target has left once
+                # both llama-server instances are up. It is safe to drop here
+                # because it changes nothing we index: tokenizing all 108
+                # manual.db chunks and all 74 golden-set questions with and
+                # without it produced identical token streams on every one.
+                # Re-verify that equality before re-enabling or upgrading Kiwi;
+                # a silent tokenization change desynchronizes the FTS index
+                # from the query side and disables the BM25 half of the hybrid.
+                kiwi = Kiwi(load_multi_dict=False)
                 for word in _USER_WORDS:
                     kiwi.add_user_word(word, "NNG", 0.0)
                 _kiwi = kiwi

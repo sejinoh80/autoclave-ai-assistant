@@ -25,7 +25,8 @@ import json
 import re
 import unicodedata
 
-from rag.config import GOLDEN_SET_PATH
+from rag import provenance
+from rag.config import GOLDEN_SET_PATH, LLM_SERVER_URL
 
 # Phrases the prompt instructs the model to use when the manual does not cover
 # a question, plus the natural variants a model reaches for instead.
@@ -143,6 +144,10 @@ def main() -> None:
     parser.add_argument("--retrieval-only", action="store_true", help="skip LLM generation")
     parser.add_argument("--category", type=str, default=None)
     parser.add_argument("--out", type=str, default=None, help="write per-item JSON results")
+    parser.add_argument("--server-url", type=str, default=LLM_SERVER_URL,
+                        help="LLM server to evaluate against (rag.sweep uses this)")
+    parser.add_argument("--label", type=str, default=None,
+                        help="name for this run, stored in the provenance block")
     args = parser.parse_args()
 
     items = load_golden()
@@ -151,7 +156,16 @@ def main() -> None:
 
     from rag.pipeline import RAGPipeline
 
-    current = RAGPipeline()
+    # Collected before the run so a server that dies midway is not silently
+    # recorded as the one that produced the numbers.
+    record = provenance.collect(llm_server_url=args.server_url, label=args.label)
+    print("=== 실행 환경 ===")
+    print(provenance.format_block(record))
+    if record["llm_server"].get("cmdline") is None:
+        print("  경고: llama-server 명령줄을 읽지 못했습니다. -b/-ub 가 기록되지 "
+              "않아 이 결과는 기록만으로 재현할 수 없습니다.")
+
+    current = RAGPipeline(llm_server_url=args.server_url)
     after = run(current, items, args.retrieval_only)
     current.close()
 
@@ -164,12 +178,12 @@ def main() -> None:
         baseline.close()
         summarize(before, "BASELINE (500자 고정 청킹, top-2, porter unicode61)")
 
-    summarize(after, "CURRENT (구조 인식 청킹, top-8, Kiwi 형태소 BM25)")
+    summarize(after, "CURRENT (구조 인식 청킹, top-4, Kiwi 형태소 BM25)")
     if before and not args.retrieval_only:
         compare(before, after)
 
     if args.out:
-        payload = {"current": after, "baseline": before}
+        payload = {"provenance": record, "current": after, "baseline": before}
         with open(args.out, "w", encoding="utf-8") as handle:
             json.dump(payload, handle, ensure_ascii=False, indent=2)
         print(f"\nper-item results written to {args.out}")

@@ -177,7 +177,30 @@
   .msg { display: flex; flex-direction: column; max-width: 80%; }
   .msg.user { align-self: flex-end; align-items: flex-end; }
   .msg.assistant { align-self: flex-start; align-items: flex-start; }
+  /* Bubble + its copy button, shown only while the pointer is over the
+     message: below the bubble's bottom-right for a user message, to the
+     right of the bubble for an assistant one. */
+  .bubble-row { display: flex; align-items: center; gap: 6px; max-width: 100%; }
+  .msg.user .bubble-row { flex-direction: column; align-items: flex-end; gap: 4px; }
+  .msg-copy {
+    flex-shrink: 0;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    background: var(--panel);
+    color: var(--muted);
+    font-size: 13px;
+    line-height: 1;
+    padding: 5px 7px;
+    cursor: pointer;
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 0.12s;
+  }
+  .msg:hover .msg-copy, .msg:focus-within .msg-copy { opacity: 1; pointer-events: auto; }
+  .msg-copy:hover { background: var(--hover); color: var(--text); }
+  .msg-copy.copied { color: var(--accent); border-color: var(--accent); }
   .bubble {
+    min-width: 0;
     padding: 10px 14px;
     border-radius: 14px;
     line-height: 1.5;
@@ -214,6 +237,12 @@
     color: var(--muted);
     margin-bottom: 4px;
   }
+  .elapsed {
+    margin-top: 4px;
+    font-size: 11px;
+    color: var(--muted);
+    font-variant-numeric: tabular-nums;
+  }
   .sources {
     margin-top: 6px;
     font-size: 12px;
@@ -236,16 +265,48 @@
     width: 100%;
     margin: 0 auto;
   }
+  .input-wrap {
+    flex: 1;
+    min-width: 0;
+    position: relative;
+    display: flex;
+  }
   textarea {
     flex: 1;
     resize: none;
     border: 1px solid var(--border);
     border-radius: 10px;
-    padding: 10px 12px;
+    padding: 10px 44px 10px 12px;
     font-size: 14px;
     font-family: inherit;
     height: 44px;
   }
+  /* Copy button: hidden until the pointer is near the input (or it has
+     focus), and only when there is actually something to copy. */
+  .copy-btn {
+    position: absolute;
+    top: 6px;
+    right: 8px;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    background: var(--panel);
+    color: var(--muted);
+    font-size: 13px;
+    line-height: 1;
+    padding: 6px 8px;
+    cursor: pointer;
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 0.12s;
+  }
+  .input-wrap:hover .copy-btn,
+  .input-wrap:focus-within .copy-btn {
+    opacity: 1;
+    pointer-events: auto;
+  }
+  .input-wrap.empty .copy-btn { opacity: 0 !important; pointer-events: none !important; }
+  .copy-btn:hover { background: var(--hover); color: var(--text); }
+  .copy-btn.copied { color: var(--accent); border-color: var(--accent); }
   button[type="submit"] {
     padding: 0 20px;
     border: none;
@@ -286,7 +347,10 @@
     <main id="messages"></main>
 
     <form id="chat-form">
-      <textarea id="query" placeholder="질문을 입력하세요 (Enter로 전송, Shift+Enter로 줄바꿈)"></textarea>
+      <div class="input-wrap empty" id="input-wrap">
+        <textarea id="query" placeholder="질문을 입력하세요 (Enter로 전송, Shift+Enter로 줄바꿈)"></textarea>
+        <button type="button" class="copy-btn" id="copy-query" title="입력 내용 복사" aria-label="입력 내용 복사">⧉</button>
+      </div>
       <button type="submit" id="send-btn">전송</button>
     </form>
   </div>
@@ -301,6 +365,8 @@ const ragToggle = document.getElementById('rag-toggle');
 const toggleLabel = document.getElementById('toggle-label');
 const newChatBtn = document.getElementById('new-chat-btn');
 const historyListEl = document.getElementById('history-list');
+const inputWrap = document.getElementById('input-wrap');
+const copyBtn = document.getElementById('copy-query');
 
 const STORAGE_KEY = 'rag-webui-conversations';
 
@@ -384,6 +450,7 @@ function renderConversation(conv) {
   messagesEl.innerHTML = '';
   for (const m of conv.messages) {
     const el = addMessage(m.role, m.text, m.badge);
+    if (typeof m.elapsed === 'number') setElapsed(el, m.elapsed);
     if (m.sources && m.sources.length) addSources(el, m.sources);
   }
   messagesEl.scrollTop = messagesEl.scrollHeight;
@@ -613,9 +680,56 @@ function addMessage(role, text, badge) {
   } else {
     bubble.textContent = text;
   }
-  msg.appendChild(bubble);
+
+  const row = document.createElement('div');
+  row.className = 'bubble-row';
+  row.appendChild(bubble);
+  // Answers carry no copy button; only the user's own messages get one.
+  if (role !== 'assistant') row.appendChild(makeCopyButton(bubble));
+  msg.appendChild(row);
   messagesEl.appendChild(msg);
   return msg;
+}
+
+// Copy button for one message bubble (user messages only).
+function makeCopyButton(bubble) {
+  const btn = document.createElement('button');
+  btn.type = 'button';
+  btn.className = 'msg-copy';
+  btn.textContent = '⧉';
+  btn.title = '복사';
+  btn.setAttribute('aria-label', '메시지 복사');
+  btn.addEventListener('click', async () => {
+    const ok = await copyText(bubble.innerText);
+    btn.textContent = ok ? '✓' : '✕';
+    btn.classList.toggle('copied', ok);
+    setTimeout(() => {
+      btn.textContent = '⧉';
+      btn.classList.remove('copied');
+    }, 1200);
+  });
+  return btn;
+}
+
+// Total server-side time (prompt received -> last token generated),
+// shown right under the answer bubble and above the sources list.
+function formatElapsed(seconds) {
+  if (seconds >= 60) {
+    const m = Math.floor(seconds / 60);
+    return `${m}분 ${(seconds - m * 60).toFixed(1)}초`;
+  }
+  return `${seconds.toFixed(1)}초`;
+}
+
+function setElapsed(msg, seconds) {
+  let el = msg.querySelector(':scope > .elapsed');
+  if (!el) {
+    el = document.createElement('div');
+    el.className = 'elapsed';
+    const sources = msg.querySelector(':scope > .sources');
+    msg.insertBefore(el, sources);  // null -> append
+  }
+  el.textContent = `응답 시간 ${formatElapsed(seconds)}`;
 }
 
 function addSources(msg, chunks) {
@@ -658,6 +772,7 @@ form.addEventListener('submit', async (e) => {
   persistCurrentConv();
 
   queryEl.value = '';
+  syncCopyBtn();
   sendBtn.disabled = true;
 
   const badgeText = useRag ? 'manual.db 검색 ON' : 'manual.db 검색 OFF';
@@ -701,7 +816,16 @@ form.addEventListener('submit', async (e) => {
           bubble.innerHTML = renderMarkdown(text);
           assistantEntry.text = text;
           messagesEl.scrollTop = messagesEl.scrollHeight;
+        } else if (evt.type === 'done') {
+          if (typeof evt.elapsed === 'number') {
+            setElapsed(pending, evt.elapsed);
+            assistantEntry.elapsed = evt.elapsed;
+          }
         } else if (evt.type === 'error') {
+          if (typeof evt.elapsed === 'number') {
+            setElapsed(pending, evt.elapsed);
+            assistantEntry.elapsed = evt.elapsed;
+          }
           throw new Error(evt.error);
         }
       }
@@ -718,6 +842,45 @@ form.addEventListener('submit', async (e) => {
   }
 });
 
+// Show the copy button only while there is text to copy; the hover/focus
+// reveal itself is CSS (.input-wrap:hover .copy-btn).
+function syncCopyBtn() {
+  inputWrap.classList.toggle('empty', queryEl.value.trim() === '');
+}
+
+async function copyText(text) {
+  try {
+    await navigator.clipboard.writeText(text);
+    return true;
+  } catch {
+    // Clipboard API needs a secure context; fall back to execCommand.
+    const ta = document.createElement('textarea');
+    ta.value = text;
+    ta.style.position = 'fixed';
+    ta.style.opacity = '0';
+    document.body.appendChild(ta);
+    ta.select();
+    let ok = false;
+    try { ok = document.execCommand('copy'); } catch { ok = false; }
+    document.body.removeChild(ta);
+    return ok;
+  }
+}
+
+copyBtn.addEventListener('click', async () => {
+  const text = queryEl.value;
+  if (!text.trim()) return;
+  const ok = await copyText(text);
+  copyBtn.textContent = ok ? '✓' : '✕';
+  copyBtn.classList.toggle('copied', ok);
+  setTimeout(() => {
+    copyBtn.textContent = '⧉';
+    copyBtn.classList.remove('copied');
+  }, 1200);
+});
+
+queryEl.addEventListener('input', syncCopyBtn);
+
 queryEl.addEventListener('keydown', (e) => {
   if (e.key === 'Enter' && !e.shiftKey) {
     e.preventDefault();
@@ -728,6 +891,7 @@ queryEl.addEventListener('keydown', (e) => {
 applyRagToggle(currentConv.useRag);
 renderConversation(currentConv);
 renderHistoryList();
+syncCopyBtn();
 </script>
 </body>
 </html>

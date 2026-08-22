@@ -12,6 +12,7 @@ Usage:
 """
 
 import json
+import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
@@ -53,6 +54,10 @@ class Handler(BaseHTTPRequestHandler):
         if self.path != "/api/chat":
             self.send_error(404)
             return
+
+        # Wall-clock from the moment the request lands here until the last
+        # token is streamed out; the browser shows it under the answer.
+        started = time.perf_counter()
 
         length = int(self.headers.get("Content-Length", 0))
         try:
@@ -98,9 +103,16 @@ class Handler(BaseHTTPRequestHandler):
             ]})
             for piece in stream:
                 self._write_event({"type": "delta", "text": piece})
-            self._write_event({"type": "done"})
+            self._write_event({
+                "type": "done",
+                "elapsed": round(time.perf_counter() - started, 3),
+            })
         except Exception as e:  # LLM/embedding server unreachable, etc.
-            self._write_event({"type": "error", "error": str(e)})
+            self._write_event({
+                "type": "error",
+                "error": str(e),
+                "elapsed": round(time.perf_counter() - started, 3),
+            })
         finally:
             pipeline.close()
 

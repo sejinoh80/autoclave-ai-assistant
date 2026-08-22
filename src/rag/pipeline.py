@@ -18,10 +18,15 @@ from rag.search import (
 
 
 class RAGPipeline:
-    def __init__(self, db_path=DB_PATH):
+    def __init__(self, db_path=DB_PATH, llm_server_url: str | None = None):
+        # llm_server_url lets rag.sweep point the same pipeline at several
+        # llama-server instances in turn. Answer accuracy on the golden set
+        # shifts by ~5 points with server flags that should be numerically
+        # irrelevant (see rag.provenance), so a single server is not enough to
+        # decide whether a change helped.
         self._conn = db.get_connection(db_path)
         self._embedder = EmbeddingModel()
-        self._llm = LLMClient()
+        self._llm = LLMClient(llm_server_url) if llm_server_url else LLMClient()
 
     def retrieve(self, query: str) -> list[dict]:
         query_embedding = self._embedder.embed_query(query)

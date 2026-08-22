@@ -5,3 +5,16 @@ __pycache__/
 venv/
 *.egg-info/
 .env
+
+# Model weights: 734 MB of GGUF that must not enter git history.
+# Copy them to the deployment target out of band.
+models/
+
+# Vendored llama.cpp build output. The committed binary was an x86-64 build,
+# which is not runnable on the aarch64 Raspberry Pi target; build llama.cpp on
+# the device (or cross-compile) instead of shipping binaries in the repo.
+llama.cpp/
+
+# Transient llama-server logs written by rag.sweep; the JSON result next to
+# them is the artifact worth keeping.
+data/sweep-*.log
