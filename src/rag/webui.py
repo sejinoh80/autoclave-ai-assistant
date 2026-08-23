@@ -6,21 +6,38 @@ button without touching llama.cpp's vendored frontend. It calls RAGPipeline
 directly, which in turn talks to the two llama-server instances
 (run_llama_server.sh, run_embedding_server.sh) over HTTP — start both first.
 
+Startup builds one pipeline and warms it (Kiwi, the embedding server, the
+system-prompt KV cache) before binding the port, so the first question is not
+slower than the rest. Warming is best-effort and bounded; if the model servers
+are not up yet it prints and carries on.
+
 Usage:
     uv run python -m rag.webui
     ./run_webui.sh
 """
 
 import json
+import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 from rag.pipeline import RAGPipeline
+from rag.timing import Timeline
 
 STATIC_DIR = Path(__file__).resolve().parent / "static"
 HOST = "127.0.0.1"
 PORT = 8090
+
+# One pipeline for the process, built and warmed before the port opens.
+# Per-request construction made the first question pay for Kiwi's analyzer
+# build and for llama-server processing the system prompt with an empty KV
+# cache, and re-opened manual.db (and re-loaded sqlite-vec) on every question
+# after that. The connection is shared across handler threads, so retrieval is
+# serialized by _retrieval_lock; generation is not, because it streams and
+# llama-server serializes it anyway on its single slot.
+_pipeline: RAGPipeline | None = None
+_retrieval_lock = threading.Lock()
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -79,12 +96,17 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Cache-Control", "no-cache")
         self.end_headers()
 
-        pipeline = RAGPipeline()
+        timeline = Timeline()
         try:
             if use_rag:
-                chunks, stream = pipeline.stream_answer_with_sources(query)
+                with _retrieval_lock:
+                    chunks, stream = _pipeline.stream_answer_with_sources(
+                        query, timeline=timeline
+                    )
             else:
-                chunks, stream = [], pipeline.stream_answer_without_context(query)
+                chunks, stream = [], _pipeline.stream_answer_without_context(
+                    query, timeline=timeline
+                )
 
             self._write_event({"type": "sources", "chunks": [
                 {
@@ -106,27 +128,39 @@ class Handler(BaseHTTPRequestHandler):
             self._write_event({
                 "type": "done",
                 "elapsed": round(time.perf_counter() - started, 3),
+                # Stage breakdown, so a slow answer says *which* stage was slow.
+                # See rag.timing; rag.bench aggregates the same numbers over the
+                # golden set.
+                "timings": timeline.as_dict(),
             })
         except Exception as e:  # LLM/embedding server unreachable, etc.
             self._write_event({
                 "type": "error",
                 "error": str(e),
                 "elapsed": round(time.perf_counter() - started, 3),
+                "timings": timeline.as_dict(),
             })
-        finally:
-            pipeline.close()
 
     def log_message(self, format: str, *args) -> None:
         pass
 
 
 def main() -> None:
+    global _pipeline
+    _pipeline = RAGPipeline(check_same_thread=False)
+    print("warming up (Kiwi, embedding server, system-prompt KV) ...", flush=True)
+    warm_started = time.perf_counter()
+    _pipeline.warmup()
+    print(f"warmup done in {time.perf_counter() - warm_started:.1f}s")
+
     server = ThreadingHTTPServer((HOST, PORT), Handler)
     print(f"RAG webui: http://{HOST}:{PORT}")
     try:
         server.serve_forever()
     except KeyboardInterrupt:
         pass
+    finally:
+        _pipeline.close()
 
 
 if __name__ == "__main__":

@@ -301,3 +301,78 @@ def test_course_routing_only_fires_on_parameter_questions():
         assert not cycle_course_search(conn, "기구1과 기구2의 차이는?")
     finally:
         conn.close()
+
+
+# --- prompt packing must not weaken invariant 1 ------------------------------
+
+def _row_chunk_texts(page: int) -> list[str]:
+    from rag import db
+    from rag.config import DB_PATH
+
+    conn = db.get_connection(DB_PATH)
+    try:
+        return [
+            row[0] for row in conn.execute(
+                "SELECT text FROM chunks WHERE content_type='table_row' AND page=? "
+                "ORDER BY id",
+                (page,),
+            )
+        ]
+    finally:
+        conn.close()
+
+
+def test_merged_sibling_rows_keep_header_and_every_value():
+    """rag.context re-joins sibling rows to stop re-sending the same header on
+    every query. It removes only repeated scaffolding, never a value.
+
+    This is invariant 1 again, on the prompt side: if a merge ever dropped the
+    header or a row, values would silently move under the wrong column -- the
+    exact failure the chunker was built to prevent.
+    """
+    from rag.context import pack_contexts
+
+    rows = _row_chunk_texts(9)
+    assert len(rows) >= 4, "p.9 cycle table should have several rows"
+
+    packed = pack_contexts(rows[:4], merge=True)
+    assert len(packed) == 1, "rows of one table should merge into one block"
+    block = packed[0]
+
+    header = rows[0].split("\n")[1]
+    assert block.count(header) == 1, "header kept exactly once"
+    assert block.split("\n")[0].startswith("["), "breadcrumb still leads the block"
+    for row in rows[:4]:
+        values = row.split("\n")[3]
+        assert values in block, f"value row lost by merging: {values}"
+    assert len(block) < sum(len(r) for r in rows[:4]), "merging must save characters"
+
+
+def test_merging_never_crosses_tables():
+    """Two tables on different pages have different columns. Merging across
+    them would put values under someone else's header."""
+    from rag.context import pack_contexts
+
+    mixed = [_row_chunk_texts(9)[0], _row_chunk_texts(11)[0], _row_chunk_texts(13)[0]]
+    assert pack_contexts(mixed, merge=True) == mixed
+
+
+def test_packing_is_a_no_op_for_non_row_chunks():
+    """Prose, warnings and whole-table chunks must pass through untouched --
+    including a warning, where invariant 2 forbids any reshaping."""
+    from rag.context import pack_contexts
+
+    texts = [
+        "[문서 | p.3] 경고: 액체 멸균 시 밀폐용기를 사용하지 마십시오.",
+        "[문서 | p.3] 경고: 도어를 강제로 열지 마십시오.",
+    ]
+    assert pack_contexts(texts, merge=True) == texts
+
+
+def test_packing_disabled_returns_input_unchanged():
+    """The default path must be byte-identical to the unpacked prompt, so
+    enabling the flag is the only thing that can change an answer."""
+    from rag.context import pack_contexts
+
+    rows = _row_chunk_texts(9)[:4]
+    assert pack_contexts(rows, merge=False) == rows

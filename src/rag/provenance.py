@@ -169,6 +169,14 @@ def collect(llm_server_url: str = config.LLM_SERVER_URL,
             "FINAL_TOP_K": config.FINAL_TOP_K,
             "EMBED_DIM": config.EMBED_DIM,
         },
+        # Both are environment-variable switches that change the token stream
+        # the model reads, so git revision alone does not identify the run.
+        # An archived result without these cannot be compared against one with
+        # them (see README, "지연시간").
+        "prompt": {
+            "MERGE_SIBLING_TABLE_ROWS": config.MERGE_SIBLING_TABLE_ROWS,
+            "CONCISE_ANSWER": config.CONCISE_ANSWER,
+        },
         "golden_set": {
             "version": golden.get("version"),
             "device": golden.get("device"),
@@ -191,6 +199,7 @@ def format_block(record: dict) -> str:
         f"git          : {(git['head'] or '?')[:12]}"
         f"{' (uncommitted changes present)' if git['dirty'] else ''}",
         f"retrieval    : " + ", ".join(f"{k}={v}" for k, v in record["retrieval"].items()),
+        f"prompt       : " + ", ".join(f"{k}={v}" for k, v in record.get("prompt", {}).items()),
         f"golden set   : v{record['golden_set']['version']}, "
         f"{record['golden_set']['items']} items",
         f"index        : {Path(record['index']['path']).name} "

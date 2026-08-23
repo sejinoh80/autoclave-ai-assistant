@@ -450,7 +450,7 @@ function renderConversation(conv) {
   messagesEl.innerHTML = '';
   for (const m of conv.messages) {
     const el = addMessage(m.role, m.text, m.badge);
-    if (typeof m.elapsed === 'number') setElapsed(el, m.elapsed);
+    if (typeof m.elapsed === 'number') setElapsed(el, m.elapsed, m.timings);
     if (m.sources && m.sources.length) addSources(el, m.sources);
   }
   messagesEl.scrollTop = messagesEl.scrollHeight;
@@ -721,7 +721,29 @@ function formatElapsed(seconds) {
   return `${seconds.toFixed(1)}초`;
 }
 
-function setElapsed(msg, seconds) {
+// A single total does not say what to fix. The three stages below have three
+// different remedies -- a shorter prompt, a faster matmul, a shorter answer --
+// so the breakdown is shown next to the total whenever the server sent one.
+function formatBreakdown(timings) {
+  if (!timings || !timings.stages) return '';
+  const st = timings.stages;
+  const retrieval = ['embed_query', 'vector_search', 'bm25_search', 'exact_search']
+    .reduce((sum, k) => sum + (st[k] || 0), 0);
+  const parts = [];
+  if (retrieval > 0.05) parts.push(`검색 ${retrieval.toFixed(1)}초`);
+  if (st.llm_prefill) parts.push(`프롬프트 처리 ${st.llm_prefill.toFixed(1)}초`);
+  if (st.llm_decode) parts.push(`생성 ${st.llm_decode.toFixed(1)}초`);
+  const server = timings.server || {};
+  if (server.prompt_n) {
+    parts.push(`프롬프트 ${server.prompt_n}토큰`);
+  }
+  if (server.predicted_n) {
+    parts.push(`답변 ${server.predicted_n}토큰`);
+  }
+  return parts.length ? ` · ${parts.join(' · ')}` : '';
+}
+
+function setElapsed(msg, seconds, timings) {
   let el = msg.querySelector(':scope > .elapsed');
   if (!el) {
     el = document.createElement('div');
@@ -729,7 +751,7 @@ function setElapsed(msg, seconds) {
     const sources = msg.querySelector(':scope > .sources');
     msg.insertBefore(el, sources);  // null -> append
   }
-  el.textContent = `응답 시간 ${formatElapsed(seconds)}`;
+  el.textContent = `응답 시간 ${formatElapsed(seconds)}${formatBreakdown(timings)}`;
 }
 
 function addSources(msg, chunks) {
@@ -818,13 +840,15 @@ form.addEventListener('submit', async (e) => {
           messagesEl.scrollTop = messagesEl.scrollHeight;
         } else if (evt.type === 'done') {
           if (typeof evt.elapsed === 'number') {
-            setElapsed(pending, evt.elapsed);
+            setElapsed(pending, evt.elapsed, evt.timings);
             assistantEntry.elapsed = evt.elapsed;
+            assistantEntry.timings = evt.timings;
           }
         } else if (evt.type === 'error') {
           if (typeof evt.elapsed === 'number') {
-            setElapsed(pending, evt.elapsed);
+            setElapsed(pending, evt.elapsed, evt.timings);
             assistantEntry.elapsed = evt.elapsed;
+            assistantEntry.timings = evt.timings;
           }
           throw new Error(evt.error);
         }
