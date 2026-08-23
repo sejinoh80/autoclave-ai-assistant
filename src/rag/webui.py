@@ -17,6 +17,7 @@ import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
+from rag.config import EMBED_SERVER_URL, LLM_SERVER_URL
 from rag.pipeline import RAGPipeline
 
 STATIC_DIR = Path(__file__).resolve().parent / "static"
@@ -183,6 +184,14 @@ class Handler(BaseHTTPRequestHandler):
 def main() -> None:
     server = ThreadingHTTPServer((HOST, PORT), Handler)
     print(f"RAG webui: http://{HOST}:{PORT}")
+    # Both servers, at startup rather than at the first query. A half-pointed
+    # setup (one remote, one still on loopback) is otherwise invisible until a
+    # question fails, and the failure names only whichever server is called
+    # first -- which is the embedding one, not the one usually being changed.
+    # flush: stdout is block-buffered when this is redirected to a log, and a
+    # banner that only appears once the server is killed is no help at all.
+    print(f"  llm:   {LLM_SERVER_URL}", flush=True)
+    print(f"  embed: {EMBED_SERVER_URL}", flush=True)
     try:
         server.serve_forever()
     except KeyboardInterrupt:

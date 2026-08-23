@@ -24,6 +24,33 @@ GOLDEN_SET_PATH = DATA_DIR / "golden_set.json"
 # icons) that text extraction cannot reach. See rag.chunking._figure_chunks.
 FIGURES_PATH = DATA_DIR / "figures.json"
 
+# Where the two model servers live. A query needs both of them, and naming
+# them one at a time half-worked in a way that pointed at the wrong culprit:
+# retrieval calls the embedding server first, so setting only
+# RAG_LLM_SERVER_URL failed with a connection error against loopback:8081
+# before the correctly-pointed LLM was ever reached. RAG_REMOTE_HOST moves
+# both together, which is the thing that is actually true of a remote setup:
+#   RAG_REMOTE_HOST=192.168.0.53 ./run_webui.sh
+# A per-server variable still wins over it, for the rarer split where the two
+# servers really are on different machines. Loopback otherwise, which is what
+# the device itself runs.
+_REMOTE_HOST = os.environ.get("RAG_REMOTE_HOST", "").strip()
+
+
+def _server_url(env_var: str, port: int) -> str:
+    explicit = os.environ.get(env_var, "").strip()
+    if explicit:
+        return explicit
+    if not _REMOTE_HOST:
+        return f"http://127.0.0.1:{port}/v1"
+    # Accept "192.168.0.53", "http://192.168.0.53" and a trailing slash alike.
+    # This is a host, not a URL, but typing it as one is the obvious slip and
+    # silently building "http://http://..." would be a worse error message
+    # than any this is meant to prevent.
+    host = _REMOTE_HOST.split("://", 1)[-1].strip("/")
+    return f"http://{host}:{port}/v1"
+
+
 # Qwen3.5-0.8B is NOT loaded in-process. It runs behind a separate
 # OpenAI-compatible HTTP server (llama-server) that this app calls as a
 # client. Start it before running rag.cli / rag.pipeline, e.g.:
@@ -31,10 +58,7 @@ FIGURES_PATH = DATA_DIR / "figures.json"
 #     --port 8080 -t 4 -c 4096 -np 1 \
 #     --cache-type-k q8_0 --cache-type-v q8_0 --cache-reuse 256
 LLM_MODEL_PATH = MODELS_DIR / "Qwen3.5-0.8B-Q4_K_M.gguf"
-# Overridable so the webui can run on the dev PC while the models run on the
-# Raspberry Pi: RAG_LLM_SERVER_URL=http://192.168.0.53:8080/v1 ./run_webui.sh
-# The default keeps everything on loopback, which is what the device itself runs.
-LLM_SERVER_URL = os.environ.get("RAG_LLM_SERVER_URL", "http://127.0.0.1:8080/v1")
+LLM_SERVER_URL = _server_url("RAG_LLM_SERVER_URL", 8080)
 # 600s, not 120s: on the Raspberry Pi 4 target a single query is estimated at
 # 3.5-6 minutes (a ~1400-token prompt at an estimated 12-18 tok/s, then
 # generation at 3-4 tok/s), so 120s would fail every request. Re-measure on the
@@ -46,7 +70,7 @@ LLM_REQUEST_TIMEOUT = 600.0  # seconds
 # on resource-constrained targets like a Raspberry Pi). Start it with:
 #   ./run_embedding_server.sh
 EMBED_MODEL_PATH = MODELS_DIR / "embeddinggemma-300m-Q4_K_M.gguf"
-EMBED_SERVER_URL = os.environ.get("RAG_EMBED_SERVER_URL", "http://127.0.0.1:8081/v1")
+EMBED_SERVER_URL = _server_url("RAG_EMBED_SERVER_URL", 8081)
 EMBED_REQUEST_TIMEOUT = 60.0  # seconds
 
 # EmbeddingGemma-300m default output dimension (supports Matryoshka

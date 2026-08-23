@@ -51,8 +51,24 @@
 
 uv run python -m rag.ingest    # data/manual.db 재구축
 uv run python -m rag.cli "기구2 코스의 멸균온도는?"
-./run_webui.sh                 # http://127.0.0.1:8000
+./run_webui.sh                 # http://127.0.0.1:8090
 ```
+
+모델 서버를 다른 장비(예: 라즈베리파이)에서 돌리고 UI만 PC에서 띄우려면
+호스트 하나만 지정한다. LLM과 임베딩 두 서버가 함께 따라간다.
+
+```bash
+RAG_REMOTE_HOST=192.168.0.53 ./run_webui.sh
+```
+
+> 두 서버를 각각 `RAG_LLM_SERVER_URL` / `RAG_EMBED_SERVER_URL`로 지정할 수도
+> 있고, 이때는 개별 값이 `RAG_REMOTE_HOST`보다 우선한다. 다만 한쪽만 지정하면
+> 나머지는 로컬(loopback)을 찾는다. 검색은 임베딩 서버를 먼저 호출하므로,
+> `RAG_LLM_SERVER_URL`만 준 경우 LLM 주소가 맞아도 그 앞에서 연결 실패한다.
+> 기동 시 출력되는 `llm:` / `embed:` 두 줄로 실제 사용 주소를 확인할 수 있다.
+
+원격 접속을 허용하려면 서버 쪽은 `LLAMA_HOST`(기본 `0.0.0.0`), UI 쪽은
+`RAG_WEBUI_HOST`(기본 `127.0.0.1`)로 조정한다. webui에는 인증이 없다.
 
 > 임베딩 서버는 `-b 2048 -ub 2048`가 필요하다. 구조 인식 청커는 표와 안전
 > 지시문을 통째로 유지하므로 일부 청크가 llama-server 기본 물리 배치
