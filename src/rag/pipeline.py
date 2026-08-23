@@ -1,5 +1,6 @@
 """End-to-end retrieval + generation pipeline."""
 
+import time
 from collections.abc import Iterator
 
 from rag import db
@@ -28,8 +29,17 @@ class RAGPipeline:
         self._embedder = EmbeddingModel()
         self._llm = LLMClient(llm_server_url) if llm_server_url else LLMClient()
 
-    def retrieve(self, query: str) -> list[dict]:
+    def retrieve(self, query: str, stats: dict | None = None) -> list[dict]:
+        """Retrieve the top chunks; optionally record how long each half took.
+
+        The two halves fail for unrelated reasons and are worth separating:
+        embedding is one HTTP round trip to the embedding server (remote when
+        the webui runs off-device), while the searches are local sqlite work.
+        A single retrieval number cannot tell a slow network from a slow index.
+        """
+        embed_started = time.perf_counter()
         query_embedding = self._embedder.embed_query(query)
+        search_started = time.perf_counter()
         vector_ids = vector_search(self._conn, query_embedding, top_k=VECTOR_TOP_K)
         bm25_ids = bm25_search(self._conn, query, top_k=BM25_TOP_K)
         exact_ids = error_code_search(self._conn, query) or cycle_course_search(self._conn, query)
@@ -43,7 +53,14 @@ class RAGPipeline:
             weights.append(4.0)
 
         top_ids = reciprocal_rank_fusion(rank_lists, k=RRF_K, top_n=FINAL_TOP_K, weights=weights)
+
+        def record() -> None:
+            if stats is not None:
+                stats["embed"] = search_started - embed_started
+                stats["search"] = time.perf_counter() - search_started
+
         if not top_ids:
+            record()
             return []
 
         placeholders = ",".join("?" * len(top_ids))
@@ -66,6 +83,7 @@ class RAGPipeline:
             }
             for row in rows
         }
+        record()
         return [by_id[i] for i in top_ids if i in by_id]
 
     def answer(self, query: str) -> str:
@@ -110,18 +128,32 @@ class RAGPipeline:
         against answer()."""
         return self._llm.generate_direct(query)
 
-    def stream_answer_with_sources(self, query: str) -> tuple[list[dict], Iterator[str]]:
+    def stream_answer_with_sources(self, query: str,
+                                   stats: dict | None = None) -> tuple[list[dict], Iterator[str]]:
         """Streaming counterpart to answer_with_sources(): retrieval happens
-        eagerly (needed to build the prompt), generation is lazy."""
+        eagerly (needed to build the prompt), generation is lazy.
+
+        `stats` collects phase timings for callers that report them. Note the
+        split matches that laziness: retrieval timings are filled in before
+        this returns, generation timings only once the iterator is drained.
+        """
         refusal = self._cross_device_refusal(query)
         if refusal:
+            # A refusal never reaches either server. Flag it rather than let
+            # the caller infer it from missing numbers: draining this iterator
+            # takes no time at all, so a caller timing it would otherwise
+            # report a prefill and a decode of zero -- which reads as an
+            # extremely fast model rather than as no model at all.
+            if stats is not None:
+                stats["llm_skipped"] = True
             return [], iter([refusal])
-        chunks = self.retrieve(query)
+        chunks = self.retrieve(query, stats=stats)
         contexts = [c["text"] for c in chunks]
-        return chunks, self._llm.generate_stream(query, contexts)
+        return chunks, self._llm.generate_stream(query, contexts, stats=stats)
 
-    def stream_answer_without_context(self, query: str) -> Iterator[str]:
-        return self._llm.generate_direct_stream(query)
+    def stream_answer_without_context(self, query: str,
+                                      stats: dict | None = None) -> Iterator[str]:
+        return self._llm.generate_direct_stream(query, stats=stats)
 
     def close(self) -> None:
         self._conn.close()

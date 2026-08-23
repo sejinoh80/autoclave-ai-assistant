@@ -63,7 +63,18 @@ class LLMClient:
         response.raise_for_status()
         return response.json()["choices"][0]["message"]["content"]
 
-    def _chat_stream(self, system_prompt: str, user_prompt: str, max_tokens: int) -> Iterator[str]:
+    def _chat_stream(self, system_prompt: str, user_prompt: str, max_tokens: int,
+                     stats: dict | None = None) -> Iterator[str]:
+        """Yield content deltas; optionally record llama-server's own timings.
+
+        When `stats` is given it gets a "server" entry built from the final
+        chunk. A caller can time the stream itself, but time-to-first-token
+        measured on this side also contains connect, queue and transport time,
+        so it cannot say whether a slow first token was prefill or everything
+        around it. llama-server's numbers separate the two, and only they
+        report how much of the prompt came back from the prompt cache, which
+        is the single biggest swing in a repeated query on the Pi.
+        """
         response = requests.post(
             self._endpoint,
             json={
@@ -71,6 +82,12 @@ class LLMClient:
                 "max_tokens": max_tokens,
                 "temperature": 0.0,
                 "stream": True,
+                # llama-server appends a final choice-less chunk carrying
+                # `usage` and its `timings` block only when usage is asked
+                # for. `timings_per_token` would report the same numbers, but
+                # it repeats them on every single chunk, so this is the cheaper
+                # way to get one measurement per request.
+                "stream_options": {"include_usage": True},
             },
             timeout=self._timeout,
             stream=True,
@@ -88,8 +105,31 @@ class LLMClient:
             payload = line[len("data: "):]
             if payload == "[DONE]":
                 break
-            delta = json.loads(payload)["choices"][0]["delta"]
-            content = delta.get("content")
+            chunk = json.loads(payload)
+
+            if stats is not None:
+                timings = chunk.get("timings")
+                if timings:
+                    # `timings` is a llama.cpp extension. Anything else that
+                    # speaks the OpenAI protocol simply leaves it out, which is
+                    # why every consumer of this treats it as optional.
+                    stats["server"] = {
+                        # prompt_n counts only what was actually prefilled;
+                        # cache_n is the prefix that was reused and therefore
+                        # cost nothing, so the two must be reported apart.
+                        "prompt_n": timings.get("prompt_n"),
+                        "prompt_ms": timings.get("prompt_ms"),
+                        "cached_n": timings.get("cache_n"),
+                        "predicted_n": timings.get("predicted_n"),
+                        "predicted_ms": timings.get("predicted_ms"),
+                    }
+
+            # The usage chunk carries an empty choices list, so it has to be
+            # skipped before indexing rather than after.
+            choices = chunk.get("choices") or []
+            if not choices:
+                continue
+            content = choices[0].get("delta", {}).get("content")
             if content:
                 yield content
 
@@ -112,10 +152,12 @@ class LLMClient:
         return self._chat(DIRECT_SYSTEM_PROMPT, query, max_tokens)
 
     def generate_stream(self, query: str, contexts: list[str], max_tokens: int = 512,
-                        notice: str = "") -> Iterator[str]:
+                        notice: str = "", stats: dict | None = None) -> Iterator[str]:
         return self._chat_stream(
-            SYSTEM_PROMPT, self._build_prompt(query, contexts, notice), max_tokens
+            SYSTEM_PROMPT, self._build_prompt(query, contexts, notice), max_tokens,
+            stats=stats,
         )
 
-    def generate_direct_stream(self, query: str, max_tokens: int = 512) -> Iterator[str]:
-        return self._chat_stream(DIRECT_SYSTEM_PROMPT, query, max_tokens)
+    def generate_direct_stream(self, query: str, max_tokens: int = 512,
+                               stats: dict | None = None) -> Iterator[str]:
+        return self._chat_stream(DIRECT_SYSTEM_PROMPT, query, max_tokens, stats=stats)

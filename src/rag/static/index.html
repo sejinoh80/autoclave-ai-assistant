@@ -243,6 +243,16 @@
     color: var(--muted);
     font-variant-numeric: tabular-nums;
   }
+  .breakdown {
+    margin-top: 2px;
+    font-size: 11px;
+    color: var(--muted);
+    opacity: 0.8;
+    font-variant-numeric: tabular-nums;
+    /* One long line of phases: let it wrap rather than widen the bubble. */
+    line-height: 1.5;
+    word-break: keep-all;
+  }
   .sources {
     margin-top: 6px;
     font-size: 12px;
@@ -450,7 +460,7 @@ function renderConversation(conv) {
   messagesEl.innerHTML = '';
   for (const m of conv.messages) {
     const el = addMessage(m.role, m.text, m.badge);
-    if (typeof m.elapsed === 'number') setElapsed(el, m.elapsed);
+    if (typeof m.elapsed === 'number') setElapsed(el, m.elapsed, m.timing);
     if (m.sources && m.sources.length) addSources(el, m.sources);
   }
   messagesEl.scrollTop = messagesEl.scrollHeight;
@@ -721,7 +731,45 @@ function formatElapsed(seconds) {
   return `${seconds.toFixed(1)}초`;
 }
 
-function setElapsed(msg, seconds) {
+// Phase breakdown shown under the total, so a slow answer says *where* it was
+// slow. Every phase is optional and rendered only if it happened: a question
+// with retrieval off has no embed/search, a cross-device refusal never reaches
+// either server, and the parenthesised token counts come from llama.cpp's own
+// timings, which a different OpenAI-compatible backend would not send.
+function formatTiming(t) {
+  if (!t) return '';
+  const secs = (v) => (v >= 10 ? v.toFixed(1) : v.toFixed(2)) + '초';
+  const tps = (n, ms) => `${(n / (ms / 1000)).toFixed(1)} tok/s`;
+  const s = t.server || {};
+  const parts = [];
+
+  // Opening manual.db is normally imperceptible; show it only when it is not.
+  if (typeof t.setup === 'number' && t.setup >= 0.05) parts.push(`준비 ${secs(t.setup)}`);
+  if (typeof t.embed === 'number') parts.push(`임베딩 ${secs(t.embed)}`);
+  if (typeof t.search === 'number') parts.push(`검색 ${secs(t.search)}`);
+
+  if (typeof t.prefill === 'number') {
+    // t.prefill is time-to-first-token and so includes the network and the
+    // server queue; "모델" is llama-server's own prompt time, and the
+    // difference between the two is everything that is not the model.
+    const d = [];
+    if (s.prompt_n != null) d.push(`${s.prompt_n.toLocaleString()}토큰`);
+    if (s.cached_n) d.push(`캐시 ${s.cached_n.toLocaleString()}`);
+    if (s.prompt_n && s.prompt_ms) {
+      d.push(`모델 ${secs(s.prompt_ms / 1000)} · ${tps(s.prompt_n, s.prompt_ms)}`);
+    }
+    parts.push(`프리필 ${secs(t.prefill)}${d.length ? ` (${d.join(', ')})` : ''}`);
+  }
+  if (typeof t.decode === 'number') {
+    const d = [];
+    if (s.predicted_n != null) d.push(`${s.predicted_n.toLocaleString()}토큰`);
+    if (s.predicted_n && s.predicted_ms) d.push(tps(s.predicted_n, s.predicted_ms));
+    parts.push(`디코드 ${secs(t.decode)}${d.length ? ` (${d.join(' · ')})` : ''}`);
+  }
+  return parts.join(' · ');
+}
+
+function setElapsed(msg, seconds, timing) {
   let el = msg.querySelector(':scope > .elapsed');
   if (!el) {
     el = document.createElement('div');
@@ -730,6 +778,20 @@ function setElapsed(msg, seconds) {
     msg.insertBefore(el, sources);  // null -> append
   }
   el.textContent = `응답 시간 ${formatElapsed(seconds)}`;
+
+  const detail = formatTiming(timing);
+  let bd = msg.querySelector(':scope > .breakdown');
+  if (!detail) {
+    // Replayed history from before the breakdown existed carries no timing.
+    if (bd) bd.remove();
+    return;
+  }
+  if (!bd) {
+    bd = document.createElement('div');
+    bd.className = 'breakdown';
+    el.insertAdjacentElement('afterend', bd);  // keep it above .sources
+  }
+  bd.textContent = detail;
 }
 
 function addSources(msg, chunks) {
@@ -818,13 +880,15 @@ form.addEventListener('submit', async (e) => {
           messagesEl.scrollTop = messagesEl.scrollHeight;
         } else if (evt.type === 'done') {
           if (typeof evt.elapsed === 'number') {
-            setElapsed(pending, evt.elapsed);
+            setElapsed(pending, evt.elapsed, evt.timing);
             assistantEntry.elapsed = evt.elapsed;
+            assistantEntry.timing = evt.timing;
           }
         } else if (evt.type === 'error') {
           if (typeof evt.elapsed === 'number') {
-            setElapsed(pending, evt.elapsed);
+            setElapsed(pending, evt.elapsed, evt.timing);
             assistantEntry.elapsed = evt.elapsed;
+            assistantEntry.timing = evt.timing;
           }
           throw new Error(evt.error);
         }

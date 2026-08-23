@@ -54,6 +54,40 @@ class Handler(BaseHTTPRequestHandler):
         self.wfile.write((json.dumps(event, ensure_ascii=False) + "\n").encode("utf-8"))
         self.wfile.flush()
 
+    @staticmethod
+    def _timing(stats: dict, llm_started: float | None,
+                first_token_at: float | None, ended: float) -> dict:
+        """Assemble the phase breakdown sent alongside the total.
+
+        Every phase is optional on purpose. A no-retrieval question has no
+        embed or search, a cross-device refusal never calls the LLM at all,
+        and `server` is missing whenever the backend is not llama.cpp or the
+        request died before its final chunk -- so the page has to render
+        whatever subset actually happened rather than assume all of them.
+        """
+        timing: dict = {}
+        for phase in ("setup", "embed", "search"):
+            if phase in stats:
+                timing[phase] = round(stats[phase], 3)
+
+        if llm_started is not None and not stats.get("llm_skipped"):
+            if first_token_at is None:
+                # No token ever arrived, so the whole wait was prefill (or a
+                # failure during it); calling any of it decode would be wrong.
+                timing["prefill"] = round(ended - llm_started, 3)
+                timing["decode"] = 0.0
+            else:
+                # Client-side prefill: this is time-to-first-token, so it also
+                # contains connect, queue and transport. `server.prompt_ms`
+                # below is the model's share of it, and the gap between them
+                # is what the network and the queue cost.
+                timing["prefill"] = round(first_token_at - llm_started, 3)
+                timing["decode"] = round(ended - first_token_at, 3)
+
+        if "server" in stats:
+            timing["server"] = stats["server"]
+        return timing
+
     def do_POST(self) -> None:
         if self.path != "/api/chat":
             self.send_error(404)
@@ -83,12 +117,23 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Cache-Control", "no-cache")
         self.end_headers()
 
+        # Phase timings behind the total. On the Pi a query is dominated by the
+        # model, but "dominated" was all a single elapsed number could say: a
+        # slow retrieval, a cold prompt cache and a slow decode all look
+        # identical in it, and they call for three different fixes.
+        stats: dict = {}
+        llm_started: float | None = None
+        first_token_at: float | None = None
+
         pipeline = RAGPipeline()
+        # Counted separately because it is not free: it opens manual.db and
+        # loads the sqlite-vec extension, once per request.
+        stats["setup"] = time.perf_counter() - started
         try:
             if use_rag:
-                chunks, stream = pipeline.stream_answer_with_sources(query)
+                chunks, stream = pipeline.stream_answer_with_sources(query, stats=stats)
             else:
-                chunks, stream = [], pipeline.stream_answer_without_context(query)
+                chunks, stream = [], pipeline.stream_answer_without_context(query, stats=stats)
 
             self._write_event({"type": "sources", "chunks": [
                 {
@@ -105,17 +150,28 @@ class Handler(BaseHTTPRequestHandler):
                 }
                 for c in chunks
             ]})
+            # The generator issues no HTTP request until it is first advanced,
+            # so the generation clock starts here and not where it was built.
+            llm_started = time.perf_counter()
             for piece in stream:
+                if first_token_at is None:
+                    first_token_at = time.perf_counter()
                 self._write_event({"type": "delta", "text": piece})
+            ended = time.perf_counter()
             self._write_event({
                 "type": "done",
-                "elapsed": round(time.perf_counter() - started, 3),
+                "elapsed": round(ended - started, 3),
+                "timing": self._timing(stats, llm_started, first_token_at, ended),
             })
         except Exception as e:  # LLM/embedding server unreachable, etc.
+            ended = time.perf_counter()
             self._write_event({
                 "type": "error",
                 "error": str(e),
-                "elapsed": round(time.perf_counter() - started, 3),
+                "elapsed": round(ended - started, 3),
+                # Partial timings still say which phase it died in, which is
+                # most of the diagnosis when a server is unreachable.
+                "timing": self._timing(stats, llm_started, first_token_at, ended),
             })
         finally:
             pipeline.close()
