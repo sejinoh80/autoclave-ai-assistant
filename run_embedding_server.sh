@@ -9,6 +9,7 @@ MODEL="$BASE_DIR/models/embeddinggemma-300m-Q4_K_M.gguf"
 exec "$BINARY" \
   -m "$MODEL" \
   --port 8081 \
+  --host "${LLAMA_HOST:-0.0.0.0}" \
   -t 4 \
   -c 2048 \
   -b 2048 \

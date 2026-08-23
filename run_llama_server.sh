@@ -15,24 +15,44 @@ export LD_LIBRARY_PATH="$BIN_DIR${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
 exec "$BINARY" \
   -m "$MODEL" \
   --port 8080 \
+  --host "${LLAMA_HOST:-0.0.0.0}" \
   -t 4 \
-  -c 4096 \
+  -c "${LLAMA_CTX:-3072}" \
   -np 1 \
   --cache-type-k q8_0 \
   --cache-type-v q8_0 \
-  -cram 0 \
+  -cram "${LLAMA_CACHE_RAM:-448}" \
   --repeat-penalty 1.1 \
   --repeat-last-n 256 \
   --dry-multiplier 0.8 \
   --dry-allowed-length 2 \
   --reasoning off
 
-# -cram 0 disables the server-side prompt cache. Its default budget is 8192 MiB,
-# and every distinct RAG prompt adds ~77 MB of saved KV state, so on the 2 GB
-# Raspberry Pi 4 target the server is killed by the OOM killer after roughly ten
-# questions. Measured over 24 golden-set queries: 820 MB -> 3498 MB with the
-# default, 812 MB -> 915 MB with -cram 0. Raise it only on a host with RAM to
-# spare, and always to a bounded value.
+# -cram bounds the server-side prompt cache. The default is 8192 MiB, and every
+# distinct RAG prompt adds ~77 MB of saved KV state, so on the 2 GB Raspberry
+# Pi 4 target the default gets llama-server killed by the OOM killer after
+# roughly ten questions. Measured over 24 golden-set queries: 820 MB -> 3498 MB
+# with the default, 812 MB -> 915 MB with the cache disabled.
+#
+# 448 MiB, not 0: the cache is what lets a later question reuse the KV of a
+# prompt it shares a prefix with. On the Pi, prompt processing is 79-85% of a
+# query (60-92 s of 70-110 s), so those hits are the single largest lever
+# available. Measured on the Pi, revisiting three earlier questions:
+#
+#     A  96.7 s -> 31.0 s   B  109.5 s -> 17.6 s   C  71.8 s -> 10.4 s
+#
+# All three came back at 100% prompt cache (pp 0.4 s); what remains is purely
+# generation. Sizing matters and is easy to get wrong: a cache entry costs one
+# slot context, ~83 MB at -c 3072 (~107 MB at 4096), NOT the length of the
+# prompt stored in it. At -cram 256 the entries were evicted before they could
+# be reused -- the log said "making room for prompt cache entry, removing
+# oldest entry" and every revisit missed. 448 MiB holds about five. With three
+# resident the Pi measured 919 MB used of 1838 MB, 918 MB still available, no
+# eviction and no OOM. Raise it only against that per-entry cost.
+#
+# Note this is separate from in-slot prefix reuse, which works even at -cram 0:
+# consecutive queries already share the 314-token system prompt (measured: 319
+# tokens reported cached).
 #
 # -b / -ub are deliberately left at llama.cpp's defaults (2048 / 512). Setting
 # -b 512 -ub 256 saves ~40 MB resident, but a 4-configuration sweep of the
@@ -54,10 +74,17 @@ exec "$BINARY" \
 # not because 512 measured best on one model.
 # Run `uv run python -m rag.sweep` before changing either flag.
 #
-# -c 4096 is deliberately larger than needed: the longest golden-set prompt is
-# 2137 tokens at FINAL_TOP_K=4, and unused context costs almost nothing because
-# KV pages are only faulted in as they are used (4096 vs 3072 measured 9 MB
-# apart). The headroom absorbs a manual revision without a silent truncation.
+# -c 3072, down from 4096. Unused context is nearly free at runtime (the two
+# measured 9 MB apart, since KV pages fault in only as used), but it is NOT
+# free in the prompt cache: an entry is sized by the slot context, so 4096
+# costs ~107 MB per cached prompt against ~83 MB at 3072 -- a fifth fewer
+# questions cached for the same -cram.
+#
+# 3072 still clears the worst case with room to spare: the longest golden-set
+# prompt is 2137 tokens at FINAL_TOP_K=4, plus 512 generated, is 2649. That
+# leaves 423 tokens of headroom, which is thinner than before. Re-measure the
+# longest prompt after any manual revision -- llama-server rejects an
+# over-length request outright (HTTP 400), it does not truncate.
 #
 # --cache-reuse is not set: this model's context does not support KV shifting,
 # and llama-server logs "cache_reuse is not supported by this context, it will

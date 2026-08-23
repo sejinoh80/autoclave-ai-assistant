@@ -1,5 +1,6 @@
 """Central configuration for the RAG pipeline."""
 
+import os
 from pathlib import Path
 
 BASE_DIR = Path(__file__).resolve().parent.parent.parent
@@ -30,7 +31,10 @@ FIGURES_PATH = DATA_DIR / "figures.json"
 #     --port 8080 -t 4 -c 4096 -np 1 \
 #     --cache-type-k q8_0 --cache-type-v q8_0 --cache-reuse 256
 LLM_MODEL_PATH = MODELS_DIR / "Qwen3.5-0.8B-Q4_K_M.gguf"
-LLM_SERVER_URL = "http://127.0.0.1:8080/v1"
+# Overridable so the webui can run on the dev PC while the models run on the
+# Raspberry Pi: RAG_LLM_SERVER_URL=http://192.168.0.53:8080/v1 ./run_webui.sh
+# The default keeps everything on loopback, which is what the device itself runs.
+LLM_SERVER_URL = os.environ.get("RAG_LLM_SERVER_URL", "http://127.0.0.1:8080/v1")
 # 600s, not 120s: on the Raspberry Pi 4 target a single query is estimated at
 # 3.5-6 minutes (a ~1400-token prompt at an estimated 12-18 tok/s, then
 # generation at 3-4 tok/s), so 120s would fail every request. Re-measure on the
@@ -42,7 +46,7 @@ LLM_REQUEST_TIMEOUT = 600.0  # seconds
 # on resource-constrained targets like a Raspberry Pi). Start it with:
 #   ./run_embedding_server.sh
 EMBED_MODEL_PATH = MODELS_DIR / "embeddinggemma-300m-Q4_K_M.gguf"
-EMBED_SERVER_URL = "http://127.0.0.1:8081/v1"
+EMBED_SERVER_URL = os.environ.get("RAG_EMBED_SERVER_URL", "http://127.0.0.1:8081/v1")
 EMBED_REQUEST_TIMEOUT = 60.0  # seconds
 
 # EmbeddingGemma-300m default output dimension (supports Matryoshka

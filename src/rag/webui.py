@@ -12,6 +12,7 @@ Usage:
 """
 
 import json
+import os
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -19,8 +20,11 @@ from pathlib import Path
 from rag.pipeline import RAGPipeline
 
 STATIC_DIR = Path(__file__).resolve().parent / "static"
-HOST = "127.0.0.1"
-PORT = 8090
+# Loopback by default: this page has no authentication and it serves
+# medical-device instructions, so it is not reachable from the network unless
+# someone deliberately asks for it (RAG_WEBUI_HOST=0.0.0.0).
+HOST = os.environ.get("RAG_WEBUI_HOST", "127.0.0.1")
+PORT = int(os.environ.get("RAG_WEBUI_PORT", "8090"))
 
 
 class Handler(BaseHTTPRequestHandler):
