@@ -67,6 +67,12 @@ class Handler(BaseHTTPRequestHandler):
         whatever subset actually happened rather than assume all of them.
         """
         timing: dict = {}
+        # Which path produced the answer, when it was not the model: a template
+        # rendered straight from a table row, or a cross-device refusal. Both
+        # are legitimately missing every model timing, and a breakdown that
+        # only omits them looks like a measurement that failed.
+        if stats.get("path"):
+            timing["path"] = stats["path"]
         for phase in ("setup", "embed", "search"):
             if phase in stats:
                 timing[phase] = round(stats[phase], 3)

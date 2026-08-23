@@ -58,7 +58,33 @@ _kiwi_lock = threading.Lock()
 # "Err 25", "Err25", "err  25" all denote the same fault code; the manual's
 # own table uses the spaced form. Collapse to a single token so BM25 treats an
 # error-code query as one high-signal term instead of {err, 25}.
-_ERR_RE = re.compile(r"\berr\s*[-_]?\s*(\d{1,3})\b", re.IGNORECASE)
+#
+# No trailing \b, matching rag.search._ERR_QUERY_RE: a question types the code
+# with a particle attached ("Err 25는"), Hangul is a word character, and so the
+# boundary \b needs is not there. With it, exactly the queries this collapse
+# exists for fell back to the low-signal {err, 25} pair.
+#
+# Changing this changes tokenization, which desynchronizes the FTS index from
+# the query side unless both are regenerated -- so it was checked first: over
+# all 108 manual.db chunks the token stream is byte-identical either way (the
+# manual's own text always writes the code with a space or a pipe after it).
+# Only the query side moves. Re-verify that equality before touching this.
+_ERR_RE = re.compile(r"(?<![A-Za-z0-9])err\s*[-_]?\s*(\d{1,3})", re.IGNORECASE)
+
+# The particles a question attaches directly to a noun or an identifier.
+# Public because rag.search needs the same list to cut an identifier out of a
+# query, and Korean morphology belongs in this module rather than being spelled
+# out in two places.
+PARTICLE_SUFFIX = r"(?:은|는|이|가|을|를|의|로|으로|와|과|도|만|에서|에|부터|까지)?"
+
+# The code's particle is removed along with the code. Cutting the code out on
+# its own strands the particle as a standalone syllable, which Kiwi then has to
+# read as a word in its own right -- "Err 25는 어떤" left a bare "는" and came
+# back with the verb stem "늘", pure noise in the BM25 half. The manual's own
+# text never attaches a particle to a code, so the indexed side loses nothing.
+_ERR_PARTICLE_RE = re.compile(
+    r"(?<![A-Za-z0-9])err\s*[-_]?\s*\d{1,3}" + PARTICLE_SUFFIX, re.IGNORECASE,
+)
 
 
 def _get_kiwi() -> Kiwi:
@@ -93,7 +119,7 @@ def tokenize(text: str) -> list[str]:
     # trying to avoid. They are emitted as whole tokens alongside the
     # morphemes instead.
     codes = [f"err{int(m.group(1))}" for m in _ERR_RE.finditer(text)]
-    text = _ERR_RE.sub(" ", text)
+    text = _ERR_PARTICLE_RE.sub(" ", text)
 
     tokens: list[str] = []
     for token in _get_kiwi().tokenize(text):

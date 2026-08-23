@@ -6,9 +6,18 @@ import sqlite3
 import sqlite_vec
 
 from rag.config import BM25_TOP_K, FINAL_TOP_K, RRF_K, VECTOR_TOP_K
-from rag.korean import tokenize
+from rag.korean import PARTICLE_SUFFIX, tokenize
 
-_ERR_QUERY_RE = re.compile(r"\b(?:err|error|에러|이알)\s*[-_]?\s*(\d{1,3})\b", re.IGNORECASE)
+# No trailing \b, for the same reason _MODEL_RE below carries none: Korean
+# attaches particles straight onto the digits ("Err 25는", "Err 32가"), and
+# Hangul counts as a word character, so there is no boundary after the number
+# for \b to find. Requiring one silently disabled exact fault-code lookup for
+# most naturally-typed questions -- "Err 25 에러가" matched, "Err 25는" did not.
+# The leading lookbehind replaces the leading \b, which would otherwise let
+# "sterr25" match; a digit is excluded too so "2025" cannot be read as a code.
+_ERR_QUERY_RE = re.compile(
+    r"(?<![A-Za-z0-9])(?:err|error|에러|이알)\s*[-_]?\s*(\d{1,3})", re.IGNORECASE
+)
 
 # Sterilization course identifiers. Like error codes, these are exact labels
 # whose neighbours carry different parameters: 기구1 is 132℃ and 기구2 is 121℃.
@@ -85,6 +94,21 @@ def bm25_search(conn: sqlite3.Connection, query: str, top_k: int = BM25_TOP_K) -
     return [row[0] for row in rows]
 
 
+def error_codes_in(query: str) -> list[str]:
+    """Every distinct fault code the query names, in order of appearance.
+
+    Retrieval only ever pins the first one, but callers that answer *without*
+    the model need to know whether there were others: a question naming two
+    codes ("Err 25와 Err 27의 차이") is not answered by either row alone.
+    """
+    codes: list[str] = []
+    for match in _ERR_QUERY_RE.finditer(query):
+        code = f"Err {int(match.group(1))}"
+        if code not in codes:
+            codes.append(code)
+    return codes
+
+
 def error_code_search(conn: sqlite3.Connection, query: str) -> list[int]:
     """Look up fault-code chunks by exact code match.
 
@@ -94,10 +118,10 @@ def error_code_search(conn: sqlite3.Connection, query: str) -> list[int]:
     Ranking models have no reason to distinguish two rows that differ by one
     digit, so this bypasses scoring entirely.
     """
-    match = _ERR_QUERY_RE.search(query)
-    if not match:
+    codes = error_codes_in(query)
+    if not codes:
         return []
-    code = f"Err {int(match.group(1))}"
+    code = codes[0]
     rows = conn.execute(
         """
         SELECT id FROM chunks
@@ -132,6 +156,31 @@ def cycle_course_search(conn: sqlite3.Connection, query: str) -> list[int]:
         (f"%| {matched[0]} |%",),
     ).fetchall()
     return [row[0] for row in rows]
+
+
+# The identifier patterns again, extended to swallow the particle attached to
+# them. Cutting "Err 25는" down to a bare "는" leaves a syllable that Kiwi then
+# has to read as a word of its own -- it returns the verb stem "늘" -- and that
+# phantom token would fail the containment check it is meant to inform.
+_ERR_STRIP_RE = re.compile(_ERR_QUERY_RE.pattern + PARTICLE_SUFFIX, re.IGNORECASE)
+_COURSE_STRIP_PATTERNS = tuple(
+    re.compile(pattern.pattern + PARTICLE_SUFFIX) for pattern, _ in _COURSE_PATTERNS
+)
+
+
+def strip_identifiers(query: str) -> str:
+    """The query with fault codes and course names removed.
+
+    A caller that wants to know what *else* a question asks about needs the
+    identifier out of the way: it is what selected the row, not a further
+    requirement on it. Removing it also sidesteps an inconsistency in
+    morpheme segmentation that has nothing to do with meaning -- Kiwi reads the
+    manual's "(포1)" as one token and a question's "포1 코스" as 포 + 1.
+    """
+    text = _ERR_STRIP_RE.sub(" ", query)
+    for pattern in _COURSE_STRIP_PATTERNS:
+        text = pattern.sub(" ", text)
+    return text
 
 
 def foreign_model(query: str) -> str | None:

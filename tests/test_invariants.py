@@ -301,3 +301,148 @@ def test_course_routing_only_fires_on_parameter_questions():
         assert not cycle_course_search(conn, "기구1과 기구2의 차이는?")
     finally:
         conn.close()
+
+
+# --- deterministic answers (rag.templates) ----------------------------------
+# These queries never reach the model, so nothing downstream can catch a
+# mistake in them. They are held to the manual's own text instead.
+
+@pytest.fixture(scope="module")
+def manual_db():
+    from rag import db
+    from rag.config import DB_PATH
+
+    conn = db.get_connection(DB_PATH)
+    yield conn
+    conn.close()
+
+
+def _template(conn, query):
+    from rag import templates
+
+    def load(chunk_id):
+        row = conn.execute(
+            "SELECT id, page, text FROM chunks WHERE id = ?", (chunk_id,)
+        ).fetchone()
+        return None if row is None else {"id": row[0], "page": row[1], "text": row[2]}
+
+    return templates.template_answer(conn, query, load)
+
+
+def test_error_code_lookup_survives_korean_particles():
+    """The defect this mirrors is the one _MODEL_RE already had: a trailing \\b
+    finds no boundary between "25" and "는", so exact fault-code lookup was off
+    for every naturally-typed question."""
+    from rag.search import error_codes_in
+
+    assert error_codes_in("Err 25는 어떤 경우에 발생하나요?") == ["Err 25"]
+    assert error_codes_in("err25가 떴어요") == ["Err 25"]
+    assert error_codes_in("에러 30의 조치방법") == ["Err 30"]
+    assert error_codes_in("Err 32 이상 원인과 조치 방법") == ["Err 32"]
+    # Distinct codes, in order, so a comparison is recognizable as one.
+    assert error_codes_in("Err 25와 Err 27의 차이는?") == ["Err 25", "Err 27"]
+    # A bare number is not a code.
+    assert error_codes_in("2025년 점검 주기는?") == []
+    assert error_codes_in("500ml 용액의 멸균시간") == []
+
+
+def test_error_code_tokenization_matches_the_stored_index(manual_db):
+    """tokenize() feeds both the FTS index and every query. Changing it without
+    re-ingesting silently disables the BM25 half, so the two are compared
+    directly against what manual.db actually holds."""
+    from rag.korean import to_search_text
+
+    for chunk_id, text in manual_db.execute("SELECT id, text FROM chunks"):
+        stored = manual_db.execute(
+            "SELECT search_text FROM fts_chunks WHERE rowid = ?", (chunk_id,)
+        ).fetchone()
+        assert stored is not None
+        assert stored[0] == to_search_text(text), f"chunk {chunk_id} would need a re-ingest"
+
+
+def test_template_answers_quote_the_row_verbatim(manual_db):
+    """Every cell of the row must reach the answer unchanged. This path has no
+    model to blame for a dropped clause: whatever it drops is simply gone."""
+    from rag.templates import _fields
+
+    result = _template(manual_db, "Err 29 에러의 원인과 조치방법은?")
+    assert result is not None
+    answer, chunk = result
+    fields = _fields(chunk["text"])
+    labels = list(fields)
+    # The first column identifies the row, so its value is the answer's title
+    # line and its header ("코드") is not restated.
+    assert answer.startswith(fields[labels[0]] + "\n")
+    for label in labels[1:]:
+        assert label in answer
+        for part in (piece.strip() for piece in fields[label].split("•")):
+            assert not part or part in answer
+    assert "(출처: p.11)" in answer
+
+
+def test_every_error_code_renders_as_a_template_answer(manual_db):
+    for code in range(21, 35):
+        result = _template(manual_db, f"Err {code} 에러의 원인과 조치방법은?")
+        assert result is not None, f"Err {code} has no deterministic answer"
+        answer, _ = result
+        assert answer.startswith(f"Err {code}\n")
+        assert "(출처: p." in answer
+
+
+def test_unspecified_cells_are_never_filled_in(manual_db):
+    """The 액체 course has no drying time; the manual prints "-". Substituting a
+    neighbouring course's 30분 is the failure system-prompt rule 5 exists to
+    prevent, and it must not come back through this path."""
+    from rag.templates import NOT_SPECIFIED
+
+    result = _template(manual_db, "액체 코스의 건조시간은 얼마인가요?")
+    assert result is not None
+    answer, _ = result
+    assert NOT_SPECIFIED in answer
+    assert re.search(r"건조시간:\s*\d", answer) is None
+
+
+def test_template_declines_questions_the_row_does_not_answer(manual_db):
+    """The guard that matters. Each of these names a code or a course, so the
+    lookup succeeds -- but the row is not the answer, and emitting it would
+    look like one. Falling through costs latency; answering costs correctness.
+    """
+    declined = [
+        # Two codes: neither row answers a comparison on its own.
+        "Err 25와 Err 27의 차이는?",
+        # Answered on p10 (에러 발생 시 절차), not by the Err 25 row.
+        "Err 25 발생 후 도어를 열어도 되나요?",
+        "Err 25가 뜨면 서비스 기사를 불러야 하나요?",
+        # A course named without asking for one of its parameters.
+        "액체를 멸균할 때 지켜야 할 수칙은?",
+        "기구1과 기구2의 차이는?",
+        # No such code in the table.
+        "Err 50은 무슨 뜻인가요?",
+    ]
+    for query in declined:
+        assert _template(manual_db, query) is None, query
+
+
+def test_template_answers_pass_the_golden_set(manual_db):
+    """Whatever this path answers, it answers instead of the model -- so it is
+    graded by the same grader, on the same items, with no model running."""
+    from rag.evaluate import grade_answer, load_golden
+
+    graded = 0
+    for item in load_golden():
+        result = _template(manual_db, item["question"])
+        if result is None:
+            continue
+        graded += 1
+        assert grade_answer(item, result[0]), item["id"]
+    assert graded >= 12, f"deterministic path covered only {graded} golden-set items"
+
+
+def test_cross_device_questions_never_reach_a_template(manual_db):
+    """A foreign model number is refused before anything else runs. Rendering
+    this manual's Err 25 row for an SKS-1000V question would be exactly the
+    cross-device substitution the refusal exists to prevent."""
+    from rag.pipeline import RAGPipeline
+
+    query = "SKS-1000V의 Err 25는 무슨 뜻인가요?"
+    assert RAGPipeline._cross_device_refusal(query) is not None

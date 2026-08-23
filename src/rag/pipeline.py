@@ -3,8 +3,15 @@
 import time
 from collections.abc import Iterator
 
-from rag import db
-from rag.config import BM25_TOP_K, DB_PATH, FINAL_TOP_K, RRF_K, VECTOR_TOP_K
+from rag import db, templates
+from rag.config import (
+    BM25_TOP_K,
+    DB_PATH,
+    FINAL_TOP_K,
+    RRF_K,
+    TEMPLATE_ANSWERS,
+    VECTOR_TOP_K,
+)
 from rag.embedding import EmbeddingModel
 from rag.structure import DEVICE_MODEL
 from rag.llm_client import LLMClient
@@ -18,13 +25,38 @@ from rag.search import (
 )
 
 
+def _as_stream(answer: str) -> Iterator[str]:
+    """Emit an answer that is already complete the way a model emits one.
+
+    A template answer exists in full before anything is sent, so it could be
+    handed over as a single piece. It is split into lines instead, because the
+    streaming contract is what every caller is written against -- the webui
+    renders deltas as they land, and a client reading /api/chat with curl sees
+    a stream rather than one blob whose shape depends on which path answered.
+
+    Nothing here paces the output. Deliberately: the pacing that makes a
+    copied-out row read like a written answer is display work, and putting it
+    here would spend real seconds to look busy and then report them in a
+    timing line the rest of this project treats as a measurement.
+    """
+    return iter(answer.splitlines(keepends=True))
+
+
 class RAGPipeline:
-    def __init__(self, db_path=DB_PATH, llm_server_url: str | None = None):
+    def __init__(self, db_path=DB_PATH, llm_server_url: str | None = None,
+                 use_templates: bool | None = None):
         # llm_server_url lets rag.sweep point the same pipeline at several
         # llama-server instances in turn. Answer accuracy on the golden set
         # shifts by ~5 points with server flags that should be numerically
         # irrelevant (see rag.provenance), so a single server is not enough to
         # decide whether a change helped.
+        #
+        # use_templates overrides config.TEMPLATE_ANSWERS for one pipeline.
+        # rag.sweep sets it to False: the deterministic path answers the same
+        # 12 golden-set items identically under every server configuration, so
+        # leaving it on would damp exactly the sensitivity the sweep exists to
+        # measure.
+        self._use_templates = TEMPLATE_ANSWERS if use_templates is None else use_templates
         self._conn = db.get_connection(db_path)
         self._embedder = EmbeddingModel()
         self._llm = LLMClient(llm_server_url) if llm_server_url else LLMClient()
@@ -63,14 +95,22 @@ class RAGPipeline:
             record()
             return []
 
-        placeholders = ",".join("?" * len(top_ids))
+        by_id = self._load_chunks(top_ids)
+        record()
+        return [by_id[i] for i in top_ids if i in by_id]
+
+    def _load_chunks(self, ids: list[int]) -> dict[int, dict]:
+        """Chunk rows by id, in the shape every caller of retrieve() expects."""
+        if not ids:
+            return {}
+        placeholders = ",".join("?" * len(ids))
         rows = self._conn.execute(
             f"""SELECT id, page, section_no, section_title, subsection,
                        content_type, safety_critical, text
                 FROM chunks WHERE id IN ({placeholders})""",
-            top_ids,
+            ids,
         ).fetchall()
-        by_id = {
+        return {
             row[0]: {
                 "id": row[0],
                 "page": row[1],
@@ -83,8 +123,19 @@ class RAGPipeline:
             }
             for row in rows
         }
-        record()
-        return [by_id[i] for i in top_ids if i in by_id]
+
+    def _load_chunk(self, chunk_id: int) -> dict | None:
+        return self._load_chunks([chunk_id]).get(chunk_id)
+
+    def _template_answer(self, query: str) -> tuple[str, dict] | None:
+        """A row rendered directly, for the queries that need no model.
+
+        On by default; RAG_TEMPLATE_ANSWERS=0 turns it off, which is how an
+        evaluation run measures the model on the same questions.
+        """
+        if not self._use_templates:
+            return None
+        return templates.template_answer(self._conn, query, self._load_chunk)
 
     def answer(self, query: str) -> str:
         answer, _ = self.answer_with_sources(query)
@@ -119,6 +170,13 @@ class RAGPipeline:
             # about another device, and showing them as such invites the reader
             # to make exactly the substitution the refusal warns against.
             return refusal, []
+        templated = self._template_answer(query)
+        if templated:
+            # The source *is* returned here, unlike for the refusal above: the
+            # answer is a verbatim rendering of that one row, so the reader
+            # must be able to put the two side by side.
+            answer, chunk = templated
+            return answer, [chunk]
         chunks = self.retrieve(query)
         contexts = [c["text"] for c in chunks]
         return self._llm.generate(query, contexts), chunks
@@ -146,7 +204,20 @@ class RAGPipeline:
             # extremely fast model rather than as no model at all.
             if stats is not None:
                 stats["llm_skipped"] = True
-            return [], iter([refusal])
+                stats["path"] = "refusal"
+            return [], _as_stream(refusal)
+        templated = self._template_answer(query)
+        if templated:
+            answer, chunk = templated
+            # Same reasoning as the refusal for llm_skipped, and the same
+            # reasoning as answer_with_sources for returning the row: a caller
+            # timing this would otherwise report a zero prefill and a zero
+            # decode, which reads as an impossibly fast model rather than as no
+            # model at all. `path` says which of the two it was.
+            if stats is not None:
+                stats["llm_skipped"] = True
+                stats["path"] = "template"
+            return [chunk], _as_stream(answer)
         chunks = self.retrieve(query, stats=stats)
         contexts = [c["text"] for c in chunks]
         return chunks, self._llm.generate_stream(query, contexts, stats=stats)

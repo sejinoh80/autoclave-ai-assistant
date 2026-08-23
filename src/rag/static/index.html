@@ -743,6 +743,13 @@ function formatTiming(t) {
   const s = t.server || {};
   const parts = [];
 
+  // An answer that never reached the model says so first: the reader is owed
+  // the difference between a value copied out of a table row and a value the
+  // model wrote, and the rest of the line (no prefill, no decode) would
+  // otherwise read as a failed measurement.
+  if (t.path === 'template') parts.push('표 직접 조회 (모델 미사용)');
+  if (t.path === 'refusal') parts.push('사전 차단 (모델 미사용)');
+
   // Opening manual.db is normally imperceptible; show it only when it is not.
   if (typeof t.setup === 'number' && t.setup >= 0.05) parts.push(`준비 ${secs(t.setup)}`);
   if (typeof t.embed === 'number') parts.push(`임베딩 ${secs(t.embed)}`);
@@ -818,6 +825,82 @@ function addSources(msg, chunks) {
   msg.appendChild(details);
 }
 
+// A model writes an answer at about ten characters a second on the Pi; a
+// template answer (rag.templates) exists in full before the first byte is sent
+// and lands in about two milliseconds. Rendered as-is the second one flashes
+// into place all at once, which reads as a canned notice rather than as an
+// answer to the question just asked. Both go through this instead, so an
+// answer always appears the same way regardless of what produced it.
+//
+// The pacing is display work and lives here rather than on the server. Sleeping
+// in the handler would buy the same animation with real seconds and then report
+// them in the timing line under the answer -- a number this page exists to
+// state honestly. A template answer still says 0.002초, and still says it was
+// the table and not the model that answered.
+//
+// One character every 25 ms, about 40 a second: slow enough to follow with the
+// eye, still four times the pace the Pi's model manages (4.2 tok/s, roughly ten
+// characters a second). The longest answer this path produces is 151 characters
+// (Err 31), so the animation tops out just under four seconds.
+//
+// The rate is a floor, not a cap: a backlog beyond TYPE_MAX_BACKLOG_FRAMES
+// frames' worth is drained proportionally faster, so the animation degrades
+// instead of queueing up linearly. Without that, a host quicker than the Pi --
+// where the model itself can outrun 40 characters a second -- would find this
+// display detail acting as a throttle. Measured: 51 characters take 1.3 s,
+// 151 (the longest answer rag.templates produces) 3.4 s, and a 500-character
+// burst 6.4 s rather than the 12.5 s a fixed rate would cost.
+const TYPE_FRAME_MS = 25;
+const TYPE_MAX_BACKLOG_FRAMES = 120;
+
+function createTypewriter(bubble, onUpdate) {
+  let queued = '';
+  let shown = '';
+  let timer = null;
+  let notifyDrained = null;
+
+  function paint() {
+    bubble.innerHTML = renderMarkdown(shown);
+    onUpdate(shown);
+  }
+
+  function stop() {
+    if (timer) { clearInterval(timer); timer = null; }
+    if (notifyDrained) { const done = notifyDrained; notifyDrained = null; done(); }
+  }
+
+  function tick() {
+    if (!queued) { stop(); return; }
+    const step = Math.max(1, Math.ceil(queued.length / TYPE_MAX_BACKLOG_FRAMES));
+    shown += queued.slice(0, step);
+    queued = queued.slice(step);
+    paint();
+  }
+
+  return {
+    push(text) {
+      queued += text;
+      if (!timer) timer = setInterval(tick, TYPE_FRAME_MS);
+    },
+    // Everything received so far, rendered or not.
+    get text() { return shown + queued; },
+    // Resolves once everything pushed so far has been rendered, so the caller
+    // can hold the timing line back until the answer has finished appearing.
+    drained() {
+      if (!queued) return Promise.resolve();
+      return new Promise((resolve) => { notifyDrained = resolve; });
+    },
+    // Abandon the animation and show everything at once (used on error, where
+    // waiting out an animation before the message would be perverse).
+    flush() {
+      shown += queued;
+      queued = '';
+      stop();
+      paint();
+    },
+  };
+}
+
 form.addEventListener('submit', async (e) => {
   e.preventDefault();
   const query = queryEl.value.trim();
@@ -844,7 +927,13 @@ form.addEventListener('submit', async (e) => {
   currentConv.messages.push(assistantEntry);
   messagesEl.scrollTop = messagesEl.scrollHeight;
 
-  let text = '';
+  const typer = createTypewriter(bubble, (rendered) => {
+    assistantEntry.text = rendered;
+    messagesEl.scrollTop = messagesEl.scrollHeight;
+  });
+  // Held back until the answer has finished appearing, so the elapsed line
+  // does not show up under text that is still being written out.
+  let doneEvent = null;
   try {
     const res = await fetch('/api/chat', {
       method: 'POST',
@@ -874,17 +963,11 @@ form.addEventListener('submit', async (e) => {
           addSources(pending, evt.chunks);
           assistantEntry.sources = evt.chunks;
         } else if (evt.type === 'delta') {
-          text += evt.text;
-          bubble.innerHTML = renderMarkdown(text);
-          assistantEntry.text = text;
-          messagesEl.scrollTop = messagesEl.scrollHeight;
+          typer.push(evt.text);
         } else if (evt.type === 'done') {
-          if (typeof evt.elapsed === 'number') {
-            setElapsed(pending, evt.elapsed, evt.timing);
-            assistantEntry.elapsed = evt.elapsed;
-            assistantEntry.timing = evt.timing;
-          }
+          doneEvent = evt;
         } else if (evt.type === 'error') {
+          typer.flush();
           if (typeof evt.elapsed === 'number') {
             setElapsed(pending, evt.elapsed, evt.timing);
             assistantEntry.elapsed = evt.elapsed;
@@ -894,10 +977,20 @@ form.addEventListener('submit', async (e) => {
         }
       }
     }
-    if (!text) bubble.textContent = '(빈 응답)';
+    await typer.drained();
+    if (doneEvent && typeof doneEvent.elapsed === 'number') {
+      setElapsed(pending, doneEvent.elapsed, doneEvent.timing);
+      assistantEntry.elapsed = doneEvent.elapsed;
+      assistantEntry.timing = doneEvent.timing;
+    }
+    if (!typer.text) bubble.textContent = '(빈 응답)';
     assistantEntry.text = bubble.textContent;
   } catch (err) {
-    bubble.textContent = (text ? text + '\n\n' : '') + '오류: ' + err.message;
+    // Stop the animation before the bubble is replaced, or the next frame
+    // would paint the partial answer back over the error message.
+    typer.flush();
+    const partial = typer.text;
+    bubble.textContent = (partial ? partial + '\n\n' : '') + '오류: ' + err.message;
     assistantEntry.text = bubble.textContent;
   } finally {
     sendBtn.disabled = false;

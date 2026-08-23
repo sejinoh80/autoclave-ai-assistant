@@ -121,6 +121,22 @@ RRF_K = 60             # RRF smoothing constant
 # provenance block (rag.provenance) with every archived result.
 FINAL_TOP_K = 4
 
+# Answer the queries that resolve to exactly one table row -- a fault code, a
+# sterilization course -- by rendering that row, without calling the LLM at
+# all (rag.templates). Retrieval already identifies those rows deterministically
+# (see error_code_search / cycle_course_search), and the model's only remaining
+# job is to restate cells it must copy verbatim anyway. On the Raspberry Pi 4
+# that restatement is the whole answer time: ~48 s of decode that the server's
+# prompt cache cannot remove, because it caches prefill and not generation.
+#
+# Measured on the golden set: fires on 12 of 74 questions, 12 of 12 graded
+# correct, in place of a 96 s (cold) / 48 s (prompt-cache hit) round trip.
+#
+# RAG_TEMPLATE_ANSWERS=0 disables it. Turn it off to measure the model on those
+# same questions -- the template path is model- and flag-independent, so leaving
+# it on would hide any movement in exactly the 12 items it covers.
+TEMPLATE_ANSWERS = os.environ.get("RAG_TEMPLATE_ANSWERS", "1").strip() != "0"
+
 # llama.cpp runtime
 N_CTX = 4096
 N_THREADS = 4

@@ -128,7 +128,10 @@ def evaluate_under(flags: list[str], port: int, items: list[dict],
             raise SystemExit(f"[{label}] llama-server did not become healthy; see {log_path}")
         url = f"http://127.0.0.1:{port}/v1"
         record = provenance.collect(llm_server_url=url, label=label)
-        pipeline = RAGPipeline(llm_server_url=url)
+        # Templates off: they answer 12 of the golden-set items without the
+        # model at all, identically under every configuration here, which would
+        # damp exactly the flag sensitivity this sweep measures.
+        pipeline = RAGPipeline(llm_server_url=url, use_templates=False)
         try:
             return run(pipeline, items), record
         finally:
