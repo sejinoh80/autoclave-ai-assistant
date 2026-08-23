@@ -36,6 +36,22 @@ _CONTEXT_INTRO = (
     "각 항목의 [ ] 안에는 문서명, 섹션, 페이지 번호가 표기되어 있습니다."
 )
 
+# The leading run of every retrieval prompt, byte for byte: the intro, the
+# opening tag and the first block's label, all of which are fixed text that
+# precedes the first retrieved chunk.
+#
+# This exists so rag.warmup can prefill exactly this and nothing else. A
+# warm-up whose text has drifted even by one character shares no prefix with a
+# real request, llama-server reports cache_n 0, and the failure is silent --
+# the query is simply as slow as it was before. tests/test_invariants.py
+# asserts _build_prompt still starts with this, which is the only thing that
+# keeps the two from drifting apart.
+#
+# `notice` is the one case it does not cover: a notice is prepended ahead of
+# the intro, so a prompt carrying one shares only the system message. Nothing
+# in the pipeline passes one today.
+STATIC_PROMPT_PREFIX = f"{_CONTEXT_INTRO}\n\n<참고자료>\n[자료 1]\n"
+
 
 class LLMClient:
     def __init__(self, server_url: str = LLM_SERVER_URL, timeout: float = LLM_REQUEST_TIMEOUT):

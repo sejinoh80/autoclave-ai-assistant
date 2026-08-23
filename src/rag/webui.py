@@ -19,6 +19,7 @@ from pathlib import Path
 
 from rag.config import EMBED_SERVER_URL, LLM_SERVER_URL
 from rag.pipeline import RAGPipeline
+from rag.warmup import warm_in_background
 
 STATIC_DIR = Path(__file__).resolve().parent / "static"
 # Loopback by default: this page has no authentication and it serves
@@ -198,6 +199,11 @@ def main() -> None:
     # banner that only appears once the server is killed is no help at all.
     print(f"  llm:   {LLM_SERVER_URL}", flush=True)
     print(f"  embed: {EMBED_SERVER_URL}", flush=True)
+    # Prefill the fixed head of every prompt now rather than inside the first
+    # question. On a daemon thread: it takes ~12 s on the Pi and the page must
+    # be serving before then, if only to say the servers are still coming up.
+    # RAG_WARMUP=0 skips it; see rag.warmup for what it does and does not buy.
+    warm_in_background()
     try:
         server.serve_forever()
     except KeyboardInterrupt:

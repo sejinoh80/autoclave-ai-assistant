@@ -446,3 +446,37 @@ def test_cross_device_questions_never_reach_a_template(manual_db):
 
     query = "SKS-1000V의 Err 25는 무슨 뜻인가요?"
     assert RAGPipeline._cross_device_refusal(query) is not None
+
+
+# --- the warm-up prefix must stay a prefix of the real prompt ----------------
+
+def test_warmup_prefix_is_a_real_prompt_prefix():
+    """rag.warmup prefills STATIC_PROMPT_PREFIX so the first question does not
+    have to. That only works while it is character-for-character the opening of
+    what _build_prompt actually sends: llama-server reuses the longest common
+    prefix, so one changed character reduces the reuse to the system message
+    and the warm-up quietly stops paying for itself. Nothing in an answer
+    changes when that happens -- only the clock -- which is exactly why it
+    needs a test rather than a reviewer.
+    """
+    from rag.llm_client import STATIC_PROMPT_PREFIX, LLMClient
+
+    prompt = LLMClient._build_prompt(
+        "기구2 코스의 멸균온도는?",
+        ["[SKS-500V ... | p.9]\n| 구분 | 멸균온도 |\n| --- | --- |\n| (기구2) | 121℃ |",
+         "[SKS-500V ... | p.9]\n두 번째 자료"],
+    )
+    assert prompt.startswith(STATIC_PROMPT_PREFIX)
+    # And it must reach past the system message into the user turn, or there is
+    # nothing to gain over what consecutive queries already share for free.
+    assert len(STATIC_PROMPT_PREFIX) > 40
+
+
+def test_warmup_sends_the_same_system_prompt_the_pipeline_does():
+    """The system message is the larger half of the shared prefix (314 of the
+    ~370 fixed tokens), so the warm-up has to send the pipeline's own constant
+    rather than a copy of it."""
+    from rag import llm_client, warmup
+
+    assert warmup.SYSTEM_PROMPT is llm_client.SYSTEM_PROMPT
+    assert warmup.STATIC_PROMPT_PREFIX is llm_client.STATIC_PROMPT_PREFIX
